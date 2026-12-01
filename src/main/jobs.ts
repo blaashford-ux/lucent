@@ -5,6 +5,7 @@ import type { RunRequest } from '../core/ipc'
 import type { GenerationRecord } from '../core/types'
 import { runGeneration } from './pipeline'
 import { requireProject, currentProject } from './project'
+import { writeMask } from './inpaint'
 import { getConfig } from './state'
 import { ProviderError } from '../providers/types'
 import { sleep } from '../providers/mock'
@@ -39,17 +40,23 @@ export class JobQueue {
     })
   }
 
-  enqueue(req: RunRequest): { id: string } {
+  async enqueue(req: RunRequest): Promise<{ id: string }> {
     const proj = requireProject()
     const existing = proj.genByClientId(req.clientId)
     if (existing) return { id: existing.id } // double clicks never send twice (G3)
     const cfg = getConfig()
     const id = randomUUID()
+    // Selection and markup are saved with the record, so any edit can be reproduced later (G7).
+    let selectionFile: string | undefined
+    let markupFile: string | undefined
+    if (req.selection) selectionFile = await writeMask(proj, `${id}-selection.png`, { w: req.selection.w, h: req.selection.h, data: new Uint8Array(req.selection.data) })
+    if (req.markup) markupFile = await proj.saveFile('masks', `${id}-markup.png`, Buffer.from(req.markup))
     const g: GenerationRecord = {
       id, documentId: req.documentId, parentId: req.parentId ?? null, mode: req.mode, status: 'queued', prompt: '',
       fields: req.fields,
       request: {
         width: req.width, height: req.height, params: req.params, keeps: req.keeps,
+        selectionFile, markupFile, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
         estimate: estimateCost(cfg, {
           model: req.params.model, quality: req.params.quality, width: req.width, height: req.height, n: req.params.n,
           partialImages: req.params.partialImages, referenceCount: 0,

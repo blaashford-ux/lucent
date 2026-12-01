@@ -7,7 +7,10 @@ import type { AppConfig } from '@core/config'
 import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
 import { estimateCost } from '@core/cost'
 import { fitLegalSize } from '@core/size'
-import type { ProjectOpenResult } from '@core/ipc'
+import type { ProjectOpenResult, RunRequest } from '@core/ipc'
+import { selection } from './engine/selection'
+import { markup } from './engine/markup'
+import { useTools } from './tools'
 import { api, errorInfo } from './api'
 
 export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
@@ -21,6 +24,11 @@ export interface FormState {
   width: number
   height: number
   ratioLock: boolean
+  /** Send the saved style reference image with edits (on by default). */
+  styleLock: boolean
+  colorMatch: boolean
+  /** Context padding around a selection, percent. */
+  padding: number
 }
 
 export interface JobView extends GenerationRecord {
@@ -60,7 +68,10 @@ const DEFAULT_FORM: FormState = {
   params: paramsForPreset('edit'),
   width: 1024,
   height: 1024,
-  ratioLock: false
+  ratioLock: false,
+  styleLock: true,
+  colorMatch: true,
+  padding: 35
 }
 
 interface Store {
@@ -130,6 +141,8 @@ interface Store {
   dismissToast: (id: number) => void
   ask: (title: string, body: string, opts?: { confirmLabel?: string; danger?: boolean }) => Promise<boolean>
   openDialog: (d: Store['dialog']) => void
+  pushHistory: (e: HistoryEntry) => void
+  inpaintBlocker: () => string
   saveVersion: () => Promise<void>
   flush: () => Promise<void>
   refreshSpend: () => Promise<void>
@@ -331,10 +344,29 @@ export const useApp = create<Store>((set, get) => ({
       set({ recentPrompts: recent })
       get().patchAppState({ recentPrompts: recent })
     }
+    const extra: Partial<RunRequest> = {}
+    if (form.mode === 'inpaint' || form.mode === 'markup') {
+      const why = get().inpaintBlocker()
+      if (why) { get().toast({ kind: 'info', text: why }); return }
+      extra.selection = selection.isEmpty() ? undefined : selection.toTransfer()
+      if (form.mode === 'markup') extra.markup = await markup.toPng()
+      extra.featherPx = useTools.getState().feather
+      extra.padding = form.padding / 100
+      extra.colorMatch = form.colorMatch
+      extra.styleLock = form.styleLock
+    }
     await api.invoke('gen:run', {
       clientId: uid(), documentId: doc.id, mode: form.mode, fields: form.fields, params: form.params,
-      width: form.width, height: form.height, keeps: form.keeps
+      width: form.mode === 'new' ? form.width : doc.width, height: form.mode === 'new' ? form.height : doc.height, keeps: form.keeps, ...extra
     })
+  },
+  /** Why an inpaint cannot run yet, in words that say what to do (S5). Empty string when it can. */
+  inpaintBlocker: () => {
+    const { form, doc } = get()
+    if (!doc?.layers.length) return 'Open or generate an image first.'
+    if (form.mode === 'inpaint' && selection.isEmpty()) return 'Select the area to change first: B brush, R rectangle, L lasso, F fill. Inpaint only edits inside the selection, never the whole image.'
+    if (form.mode === 'markup' && markup.isEmpty() && selection.isEmpty()) return 'Draw circles or arrows on the image first, or select an area. Markup edits follow what you draw.'
+    return ''
   },
   retry: async () => {
     const r = get().result
@@ -442,6 +474,7 @@ export const useApp = create<Store>((set, get) => ({
   ask: (title, body, opts) =>
     new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
   openDialog: (dialog) => set({ dialog }),
+  pushHistory: (e) => set((s) => ({ undoStack: [...s.undoStack, e].slice(-300), redoStack: [], dirtySinceVersion: true })),
 
   saveVersion: async () => {
     await get().flush()

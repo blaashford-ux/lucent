@@ -76,3 +76,42 @@ export async function generate(page: Page, subject: string) {
   await page.locator('#f-subject').fill(subject)
   await page.locator('#generate').click()
 }
+
+/** Screen position of a document coordinate, using the app's own zoom and pan. */
+export async function docToScreen(page: Page, x: number, y: number) {
+  const box = (await page.getByTestId('canvas').boundingBox())!
+  const v = await page.evaluate(() => {
+    const s = (window as unknown as { __store: { getState: () => { zoom: number; pan: { x: number; y: number } } } }).__store.getState()
+    return { zoom: s.zoom, px: s.pan.x, py: s.pan.y }
+  })
+  return { x: box.x + v.px + x * v.zoom, y: box.y + v.py + y * v.zoom }
+}
+
+export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 8, mods: string[] = []) {
+  for (const m of mods) await page.keyboard.down(m)
+  const a = await docToScreen(page, from.x, from.y)
+  const b = await docToScreen(page, to.x, to.y)
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move(b.x, b.y, { steps })
+  await page.mouse.up()
+  for (const m of mods) await page.keyboard.up(m)
+}
+
+export async function noiseImage(file: string, w: number, h: number) {
+  const buf = Buffer.alloc(w * h * 3)
+  let s = 12345
+  for (let i = 0; i < buf.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; buf[i] = s >>> 24 }
+  writeFileSync(file, await sharp(buf, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer())
+  return file
+}
+
+export async function rgba(file: string) {
+  const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  return { data, w: info.width, h: info.height }
+}
+
+export async function openImage(s: Session, path: string) {
+  await menu(s.page, 'File', 'Open image…')
+  void path
+}

@@ -1,6 +1,7 @@
 import { api } from './api'
 import { useApp } from './store'
 import { useTools } from './tools'
+import { selection } from './engine/selection'
 
 export type MenuName = 'File' | 'Edit' | 'View' | 'Image' | 'Help'
 
@@ -21,6 +22,8 @@ export interface Command {
 const S = () => useApp.getState()
 const needProject = () => (S().project ? true : 'Open or create a project first.')
 const needDoc = () => (S().doc ? true : 'Open or create an image first.')
+const hasImage = () => (S().doc?.layers.length ? true : 'Open or generate an image first.')
+const hasSelection = () => (selection.isEmpty() ? 'There is no selection.' : true)
 const later = (what: string) => () => `${what} is not available yet.`
 
 export function normaliseKey(e: KeyboardEvent): string {
@@ -71,16 +74,19 @@ export const commands: Command[] = [
         S().toast({ kind: 'info', text: 'The clipboard has no image.' })
       } catch { S().toast({ kind: 'info', text: 'Could not read the clipboard.' }) }
     } },
-  { id: 'edit.selectAll', label: 'Select all', menu: 'Edit', shortcut: 'Ctrl+A', keys: ['ctrl+a'], separatorBefore: true, enabled: later('Selection'), run: () => undefined },
-  { id: 'edit.deselect', label: 'Deselect', menu: 'Edit', shortcut: 'Ctrl+Shift+A', keys: ['ctrl+shift+a', 'ctrl+d'], enabled: later('Selection'), run: () => undefined },
-  { id: 'edit.invert', label: 'Invert selection', menu: 'Edit', shortcut: 'Ctrl+Shift+I', keys: ['ctrl+shift+i'], enabled: later('Selection'), run: () => undefined },
+  { id: 'edit.selectAll', label: 'Select all', menu: 'Edit', shortcut: 'Ctrl+A', keys: ['ctrl+a'], separatorBefore: true, enabled: hasImage, run: () => selection.selectAll() },
+  { id: 'edit.deselect', label: 'Deselect', menu: 'Edit', shortcut: 'Ctrl+Shift+A', keys: ['ctrl+shift+a', 'ctrl+d'], enabled: hasSelection, run: () => selection.clear() },
+  { id: 'edit.invert', label: 'Invert selection', menu: 'Edit', shortcut: 'Ctrl+Shift+I', keys: ['ctrl+shift+i'], enabled: hasImage, run: () => selection.invert() },
+  { id: 'edit.grow', label: 'Grow selection', menu: 'Edit', enabled: hasSelection, run: () => selection.grow(useTools.getState().growBy) },
+  { id: 'edit.shrink', label: 'Shrink selection', menu: 'Edit', enabled: hasSelection, run: () => selection.grow(-useTools.getState().growBy) },
+  { id: 'edit.clearSelection', label: 'Clear selection', menu: 'Edit', enabled: hasSelection, run: () => selection.clear() },
 
   { id: 'view.zoomIn', label: 'Zoom in', menu: 'View', shortcut: '+', keys: ['='], enabled: needDoc, run: () => S().setZoom(S().zoom * 1.25) },
   { id: 'view.zoomOut', label: 'Zoom out', menu: 'View', shortcut: '−', keys: ['-'], enabled: needDoc, run: () => S().setZoom(S().zoom / 1.25) },
   { id: 'view.zoom100', label: 'Zoom to 100%', menu: 'View', shortcut: '1', keys: ['1'], enabled: needDoc, run: () => S().setZoom(1) },
   { id: 'view.fit', label: 'Fit to window', menu: 'View', shortcut: '2 or Ctrl+0', keys: ['2', 'ctrl+0'], enabled: needDoc, run: () => S().fitView() },
   { id: 'view.hidePanels', label: 'Hide or show panels', menu: 'View', shortcut: 'Tab', keys: ['tab'], separatorBefore: true, run: () => useApp.setState((s) => ({ panelsHidden: !s.panelsHidden })) },
-  { id: 'view.resetLayout', label: 'Reset layout', menu: 'View', run: () => S().patchAppState({ panels: { layers: 180, right: 320, tools: 92, history: 96 }, collapsed: {} }) },
+  { id: 'view.resetLayout', label: 'Reset layout', menu: 'View', run: () => S().patchAppState({ panels: { layers: 180, right: 320, tools: 108, history: 96 }, collapsed: {} }) },
   { id: 'view.shortcuts', label: 'Keyboard shortcuts', menu: 'View', shortcut: 'F1', keys: ['f1'], run: () => S().openDialog('shortcuts') },
 
   { id: 'image.canvasSize', label: 'Canvas size…', menu: 'Image', enabled: later('Canvas size'), run: () => undefined },

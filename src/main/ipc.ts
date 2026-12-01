@@ -192,6 +192,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const doc: DocumentData = p.getDoc(documentId)
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || `Result`).slice(0, 40))
       layer.generationId = g.id
+      const place = (g.request as { placement?: { x: number; y: number } }).placement
+      if (place) { layer.x = place.x; layer.y = place.y }
       if (doc.layers.length === 0) {
         doc.width = layer.width
         doc.height = layer.height

@@ -1,0 +1,165 @@
+import sharp, { type Sharp } from 'sharp'
+import { apiMaskRgba, buildPatch, colorMatch, compositeAlpha, planInpaint } from '../core/composite'
+import { actualCost } from '../core/cost'
+import { bounds, createMask, fillRect, type Mask, type Rect } from '../core/mask'
+import { buildRequest } from '../core/request'
+import type { GenerationRecord, GenParams } from '../core/types'
+import type { ProviderRequest } from '../providers/types'
+import { renderDocument } from './exporter'
+import { appendLedger } from './ledger'
+import { getProvider } from './providers'
+import type { PipelineCtx } from './pipeline'
+import type { Project } from './project'
+import { getConfig } from './state'
+import type { DocumentData } from '../core/types'
+
+export interface InpaintRequest {
+  width: number
+  height: number
+  params: GenParams
+  keeps: string[]
+  selectionFile?: string
+  markupFile?: string
+  featherPx: number
+  padding: number
+  colorMatch: boolean
+  styleLock: boolean
+}
+
+export async function readMask(project: Project, rel: string): Promise<Mask> {
+  const { data, info } = await sharp(project.abs(rel)).extractChannel(0).raw().toBuffer({ resolveWithObject: true })
+  return { w: info.width, h: info.height, data: new Uint8Array(data) }
+}
+
+export async function writeMask(project: Project, name: string, m: Mask): Promise<string> {
+  const png = await sharp(Buffer.from(m.data), { raw: { width: m.w, height: m.h, channels: 1 } }).png().toBuffer()
+  return project.saveFile('masks', name, png)
+}
+
+const rgbaOf = async (img: Sharp) => {
+  const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  return { data: new Uint8Array(data), w: info.width, h: info.height }
+}
+
+/** A reduced copy of the current image, used as the style reference when none exists yet. */
+export async function ensureStyleRef(project: Project, doc: DocumentData, flat: Buffer): Promise<string> {
+  if (doc.styleRef) return doc.styleRef
+  const small = await sharp(flat).resize(768, 768, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#000' }).png().toBuffer()
+  const rel = await project.saveFile('styles', `${doc.id}-style.png`, small)
+  doc.styleRef = rel
+  project.saveDoc(doc)
+  return rel
+}
+
+/** Inpaint and Markup: edit only the selection, composite locally, never overwrite the source. */
+export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise<GenerationRecord> {
+  const req = g.request as unknown as InpaintRequest
+  const project = ctx.project
+  const doc = project.getDoc(g.documentId!)
+  const markupMode = g.mode === 'markup'
+
+  const flat = await renderDocument(project, doc)
+
+  // Selection (what changes) and, in markup mode, the annotation overlay.
+  let selection: Mask | null = req.selectionFile ? await readMask(project, req.selectionFile) : null
+  let markupFull: { data: Uint8Array; w: number; h: number } | null = null
+  if (markupMode && req.markupFile) markupFull = await rgbaOf(sharp(project.abs(req.markupFile)))
+  if ((!selection || !bounds(selection)) && markupFull) {
+    // No selection in markup mode: the region around the marks is what may change.
+    const alpha = createMask(markupFull.w, markupFull.h)
+    for (let i = 0; i < alpha.data.length; i++) alpha.data[i] = markupFull.data[i * 4 + 3] > 0 ? 255 : 0
+    const b = bounds(alpha)
+    if (b) {
+      selection = createMask(doc.width, doc.height)
+      const pad = 24
+      fillRect(selection, { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad })
+    }
+  }
+  const plan = selection ? planInpaint(selection, doc.width, doc.height, { padding: req.padding, featherPx: req.featherPx }) : null
+  if (!selection || !plan) throw Object.assign(new Error('Nothing is selected.'), { code: 'invalid_request' })
+  const { crop, fit } = plan
+
+  // Style lock: locked text goes in word for word, plus a reduced copy of the image as style reference.
+  const style = doc.styleLocked ? doc.style : g.fields.style
+  const styleRef = req.styleLock ? await ensureStyleRef(project, doc, flat) : null
+  const referenceLines = ['Image 1: base canvas. ' + (markupMode ? 'Follow the markup annotations, and do not reproduce them.' : 'Edit only the masked area.')]
+  if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
+  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines })
+  g.prompt = built.prompt
+
+  // Crop, fit to a legal size, build mask or markup at the same size.
+  const cropped = sharp(flat).extract({ left: crop.x, top: crop.y, width: crop.w, height: crop.h })
+  const image1 = await cropped.clone().resize(fit.request.w, fit.request.h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
+  const images: Buffer[] = [image1]
+  if (styleRef) images.push(await project.readFile(styleRef))
+
+  let maskPng: Buffer | undefined
+  let markupPng: Buffer | undefined
+  const selCrop = new Uint8Array(crop.w * crop.h)
+  for (let y = 0; y < crop.h; y++) selCrop.set(selection.data.subarray((crop.y + y) * selection.w + crop.x, (crop.y + y) * selection.w + crop.x + crop.w), y * crop.w)
+  if (markupMode && markupFull) {
+    const mk = Buffer.alloc(crop.w * crop.h * 4)
+    for (let y = 0; y < crop.h; y++) for (let x = 0; x < crop.w; x++) {
+      const s = ((crop.y + y) * markupFull.w + crop.x + x) * 4
+      const d = (y * crop.w + x) * 4
+      mk[d] = markupFull.data[s]; mk[d + 1] = markupFull.data[s + 1]; mk[d + 2] = markupFull.data[s + 2]; mk[d + 3] = markupFull.data[s + 3]
+    }
+    markupPng = await sharp(mk, { raw: { width: crop.w, height: crop.h, channels: 4 } }).resize(fit.request.w, fit.request.h, { fit: 'fill' }).png().toBuffer()
+  } else {
+    const sized = await sharp(Buffer.from(selCrop), { raw: { width: crop.w, height: crop.h, channels: 1 } }).resize(fit.request.w, fit.request.h, { fit: 'fill' }).raw().toBuffer()
+    const rgba = apiMaskRgba({ w: fit.request.w, h: fit.request.h, data: new Uint8Array(sized) })
+    maskPng = await sharp(Buffer.from(rgba), { raw: { width: fit.request.w, height: fit.request.h, channels: 4 } }).png().toBuffer()
+  }
+
+  g.request = {
+    ...g.request,
+    fit, crop, plan: { selection: plan.selection },
+    placement: { x: crop.x, y: crop.y, w: crop.w, h: crop.h },
+    warnings: [],
+    sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: !!maskPng, markup: !!markupPng }
+  }
+  // Inputs are kept next to the raw output so any edit can be reproduced.
+  const inputs = [
+    await project.saveFile('raw', `${g.id}-input.png`, image1),
+    ...(maskPng ? [await project.saveFile('raw', `${g.id}-mask.png`, maskPng)] : []),
+    ...(markupPng ? [await project.saveFile('raw', `${g.id}-markup.png`, markupPng)] : [])
+  ]
+  g.rawFiles = inputs
+  ctx.save(g)
+
+  const pr: ProviderRequest = { ...req.params, kind: 'edit', prompt: built.prompt, size: fit.request, images, mask: maskPng, markup: markupPng }
+  const result = await getProvider().edit(pr, { signal: ctx.signal, onPartial: ctx.onPartial })
+
+  // Raw response first, so paid output is never lost.
+  const raw: string[] = [...inputs]
+  for (let i = 0; i < result.images.length; i++) raw.push(await project.saveFile('raw', `${g.id}-${i + 1}.${pr.outputFormat === 'jpeg' ? 'jpg' : pr.outputFormat}`, result.images[i]))
+  raw.push(await project.saveFile('raw', `${g.id}.json`, Buffer.from(JSON.stringify(result.raw, null, 2))))
+  g.rawFiles = raw
+  g.usage = result.usage
+  g.costUsd = actualCost(getConfig(), pr.model, result.usage)
+  ctx.save(g)
+  await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: g.id, costUsd: g.costUsd }).catch(() => undefined)
+
+  // Composite locally through the feathered selection: pixels outside it are never touched.
+  const alpha = compositeAlpha(selection, crop, req.featherPx)
+  const origCrop = await rgbaOf(cropped.clone())
+  const files: string[] = []
+  const notes: string[] = []
+  for (let i = 0; i < result.images.length; i++) {
+    const res = await rgbaOf(sharp(result.images[i]).resize(crop.w, crop.h, { fit: 'fill', kernel: 'lanczos3' }))
+    let pixels: Uint8Array = res.data
+    if (req.colorMatch) {
+      const cm = colorMatch(origCrop.data, pixels, alpha)
+      pixels = cm.data
+      if (cm.applied) notes.push(`colour-matched (shift ${cm.shift.map((v) => v.toFixed(1)).join(', ')})`)
+    }
+    const patch = buildPatch(pixels, alpha)
+    const png = await sharp(Buffer.from(patch), { raw: { width: crop.w, height: crop.h, channels: 4 } }).png().toBuffer()
+    files.push(await project.saveFile('images', `${g.id}-${i + 1}.png`, png))
+  }
+  g.request = { ...g.request, notes }
+  g.files = files
+  return g
+}
+
+export type { Rect }

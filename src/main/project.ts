@@ -8,7 +8,7 @@ import { ensureDir, exists, safeName, uniquePath, writeFileAtomic } from './fsut
 import { getState, setState, flushState } from './state'
 import { defaultProjectsDir } from './paths'
 
-const DIRS = ['images', 'raw', 'styles', 'versions'] as const
+const DIRS = ['images', 'raw', 'styles', 'versions', 'masks'] as const
 
 export class Project {
   constructor(

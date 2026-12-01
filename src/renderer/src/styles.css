@@ -83,3 +83,7 @@ table.sc td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .panel, .tools { overflow-x: hidden; }
 .panel.right textarea { min-height: 48px; }
 .sticky-foot { position: sticky; bottom: -14px; margin-top: auto; background: var(--bg); padding: 8px 0 14px; z-index: 4; }
+
+.tools button { padding: 6px 4px; }
+.tools input[type=text] { width: 100%; }
+.tools .lab { font-size: 10px; letter-spacing: .04em; white-space: nowrap; }

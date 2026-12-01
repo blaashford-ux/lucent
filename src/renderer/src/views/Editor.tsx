@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { CanvasView, useImg } from '../components/CanvasView'
 import { SizeFields } from '../components/SizeFields'
-import { Btn, Splitter, useNow } from '../components/ui'
+import { Btn, NumberField, Splitter, useNow } from '../components/ui'
+import { selection, useSelectionVersion } from '../engine/selection'
+import { markup } from '../engine/markup'
 import { usd } from '../components/format'
 import { layersTopFirst, useApp, type JobView } from '../store'
 import { useTools, type Tool } from '../tools'
@@ -21,32 +23,64 @@ const TOOLS: { id: Tool; label: string; cmd?: string; shortcut?: string }[] = [
 ]
 
 function ToolStrip() {
-  const { tool, setTool, brushSize, feather, setBrushSize, setFeather } = useTools()
-  const width = useApp((s) => s.appState?.panels.tools ?? 92)
+  const t = useTools()
+  const { tool, setTool, brushSize, feather, setBrushSize, setFeather } = t
+  const width = useApp((s) => s.appState?.panels.tools ?? 108)
   const doc = useApp((s) => s.doc)
+  const setForm = useApp((s) => s.setForm)
+  const mode = useApp((s) => s.form.mode)
+  useSelectionVersion()
   const hasImage = !!doc?.layers.length
+  const noSel = selection.isEmpty()
+  const pick = (id: Tool) => {
+    setTool(id)
+    if (id === 'markup') setForm({ mode: 'markup' })
+    else if (mode === 'markup' && id !== 'move') setForm({ mode: 'inpaint' })
+    else if (SELECTING.includes(id) && mode !== 'inpaint' && mode !== 'markup') setForm({ mode: 'inpaint' })
+  }
   return (
     <div className="tools" style={{ width }} aria-label="Tools">
-      {TOOLS.map((t) => (
-        <Btn key={t.id} on={tool === t.id} title={t.label} shortcut={t.shortcut} onClick={() => setTool(t.id)}
-          disabledReason={t.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
-          {t.label}
+      {TOOLS.map((x) => (
+        <Btn key={x.id} on={tool === x.id} title={x.label} shortcut={x.shortcut} onClick={() => pick(x.id)}
+          disabledReason={x.id === 'restore' ? 'The restore brush is not available yet.' : x.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
+          {x.label}
         </Btn>
       ))}
       <div className="lab" style={{ marginTop: 8 }}>Size {brushSize}</div>
       <input type="range" aria-label="Brush size" min={1} max={500} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} />
+      <NumberField label="Brush size value" value={brushSize} min={1} max={500} onCommit={setBrushSize} />
       <div className="lab">Feather {feather}</div>
       <input type="range" aria-label="Feather" min={0} max={200} value={feather} onChange={(e) => setFeather(Number(e.target.value))} />
-      <Btn disabledReason="Selection tools are not available yet.">Invert</Btn>
-      <Btn disabledReason="There is no selection to clear.">Clear</Btn>
+      <div className="lab">Tint {Math.round(t.overlayOpacity * 100)}%</div>
+      <input type="range" aria-label="Overlay opacity" min={10} max={90} value={Math.round(t.overlayOpacity * 100)} onChange={(e) => t.set({ overlayOpacity: Number(e.target.value) / 100 })} />
+      {tool === 'fill' && (<><div className="lab">Tolerance {t.tolerance}</div><input type="range" aria-label="Fill tolerance" min={0} max={128} value={t.tolerance} onChange={(e) => t.set({ tolerance: Number(e.target.value) })} /></>)}
+      {tool === 'markup' && (
+        <>
+          <div className="lab">Markup</div>
+          {(['pen', 'circle', 'arrow'] as const).map((k) => <Btn key={k} small on={t.markupKind === k} onClick={() => t.set({ markupKind: k })}>{k[0].toUpperCase() + k.slice(1)}</Btn>)}
+          <Btn small disabledReason={markup.isEmpty() ? 'There is no markup to clear.' : undefined} onClick={() => markup.clear()}>Clear markup</Btn>
+        </>
+      )}
+      <div className="lab">Grow by {t.growBy}px</div>
+      <input type="range" aria-label="Grow or shrink amount" min={1} max={100} value={t.growBy} onChange={(e) => t.set({ growBy: Number(e.target.value) })} />
+      <div className="row" style={{ gap: 4 }}>
+        <Btn small disabledReason={noSel ? 'There is no selection.' : undefined} title="Grow the selection" onClick={() => selection.grow(t.growBy)}>Grow</Btn>
+        <Btn small disabledReason={noSel ? 'There is no selection.' : undefined} title="Shrink the selection" onClick={() => selection.grow(-t.growBy)}>Shrink</Btn>
+      </div>
+      <Btn disabledReason={hasImage ? undefined : 'Open or generate an image first.'} title="Invert selection" shortcut="Ctrl+Shift+I" onClick={() => selection.invert()}>Invert</Btn>
+      <Btn disabledReason={noSel ? 'There is no selection to clear.' : undefined} title="Clear selection" onClick={() => selection.clear()}>Clear</Btn>
     </div>
   )
 }
+
+const SELECTING: Tool[] = ['brush', 'eraser', 'rect', 'lasso', 'polygon', 'fill']
 
 function StatusBar() {
   const { doc, zoom, spendToday, setZoom, fitView } = useApp()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
+  useSelectionVersion()
+  const sb = selection.bounds()
   const commit = () => {
     const n = Number(text.replace('%', ''))
     if (n > 0) setZoom(n / 100)
@@ -55,7 +89,7 @@ function StatusBar() {
   return (
     <div className="statusbar" data-testid="statusbar">
       <span data-testid="image-size">{doc ? `${doc.width} × ${doc.height}` : 'No image'}</span>
-      <span data-testid="selection-size">Selection: none</span>
+      <span data-testid="selection-size">{sb ? `Selection ${sb.w} × ${sb.h}` : 'Selection: none'}</span>
       <span style={{ marginLeft: 'auto' }} />
       <button type="button" className="m" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(zoom / 1.25)}>−</button>
       {editing ? (
@@ -208,16 +242,21 @@ function PromptPanel() {
   const width = s.appState?.panels.right ?? 320
   const locked = !!doc?.styleLocked
   const est = s.estimate()
-  const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : undefined
-  const modeReason = (m: string) => (m === 'new' ? undefined : 'This mode is not available yet.')
+  useSelectionVersion()
+  const blocker = form.mode === 'inpaint' || form.mode === 'markup' ? s.inpaintBlocker() : ''
+  const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : undefined
+  const modeReason = (m: string) => (m === 'new' ? undefined : m === 'inpaint' ? (doc?.layers.length ? undefined : 'Inpaint needs an image on the canvas. Open one or generate one first.') : 'This mode is not available yet.')
   return (
     <aside className="panel right" style={{ width }} aria-label="Prompt">
       <Splitter panel="right" min={260} max={520} />
       <div className="row">
         {MODES.map((m) => (
-          <Btn key={m.id} on={form.mode === m.id} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => setForm({ mode: m.id })}>{m.label}</Btn>
+          <Btn key={m.id} on={form.mode === m.id || (m.id === 'inpaint' && form.mode === 'markup')} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => { setForm({ mode: m.id }); if (m.id === 'inpaint' && useTools.getState().tool === 'markup') useTools.getState().setTool('brush') }}>{m.label}</Btn>
         ))}
       </div>
+      {(form.mode === 'inpaint' || form.mode === 'markup') && blocker && !result && (
+        <div className="muted" data-testid="inpaint-hint" role="status" style={{ fontSize: 12 }}>{blocker}</div>
+      )}
       <div className="row">
         <Btn style={{ flex: 1 }} title="Load setup" shortcut="Ctrl+Shift+O" disabledReason="Saved setups are not available yet.">Load setup</Btn>
         <Btn style={{ flex: 1 }} title="Save setup" shortcut="Ctrl+Shift+S" disabledReason="Saved setups are not available yet.">Save setup</Btn>

@@ -7,7 +7,7 @@ import { writeFileAtomic } from './fsutil'
 
 export const DEFAULT_STATE: AppState = {
   window: { width: 1440, height: 900, maximized: false },
-  panels: { layers: 180, right: 320, tools: 92, history: 96 },
+  panels: { layers: 180, right: 320, tools: 108, history: 96 },
   collapsed: {},
   recent: [],
   recentPrompts: [],

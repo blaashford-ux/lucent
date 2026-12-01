@@ -48,6 +48,11 @@ export function AdvancedDialog() {
           <input type="range" aria-label="Compression" min={0} max={100} value={p.compression} disabled={!(p.outputFormat === 'jpeg' || p.outputFormat === 'webp')} onChange={(e) => setParams({ compression: Number(e.target.value) })} />
         </label>
       </div>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 14 }}>
+        <label className="col" style={{ gap: 2 }}><span className="lab">Context padding %</span><NumberField label="Context padding percent" value={form.padding} min={0} max={200} onCommit={(n) => useApp.getState().setForm({ padding: n })} /></label>
+        <label className="row" title="Send a reduced copy of the image as a style reference"><input type="checkbox" checked={form.styleLock} onChange={(e) => useApp.getState().setForm({ styleLock: e.target.checked })} /> Style reference</label>
+        <label className="row" title="Match colours at the seam"><input type="checkbox" checked={form.colorMatch} onChange={(e) => useApp.getState().setForm({ colorMatch: e.target.checked })} /> Colour-match the seam</label>
+      </div>
       <div>Estimated cost: <strong data-testid="adv-estimate">{formatUsd(estimate())}</strong> <span className="muted">(an estimate; actual cost comes from the response)</span></div>
       <div className="lab">Exact request (no key, no image data)</div>
       <pre className="details" data-testid="exact-request" style={{ maxHeight: 220 }}>{JSON.stringify(exact, null, 2)}</pre>

@@ -22,6 +22,15 @@ export interface RunRequest {
   height: number
   keeps: string[]
   parentId?: string | null
+  /** Inpaint: document-sized selection, one byte per pixel. */
+  selection?: { w: number; h: number; data: ArrayBuffer }
+  /** Markup: document-sized transparent PNG of annotations. */
+  markup?: ArrayBuffer
+  featherPx?: number
+  /** Context padding around the selection, as a fraction. Default 0.35. */
+  padding?: number
+  colorMatch?: boolean
+  styleLock?: boolean
 }
 
 export interface ProjectOpenResult {
