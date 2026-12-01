@@ -355,7 +355,8 @@ export function CanvasView() {
       const sh = preview.get().shape!
       const [a, b] = sh.pts
       preview.set({ shape: null })
-      if (Math.abs(b.x - a.x) >= 1 && Math.abs(b.y - a.y) >= 1) selection.rect({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }, d.mode as Combine)
+      const x0 = Math.round(Math.min(a.x, b.x)), y0 = Math.round(Math.min(a.y, b.y)), x1 = Math.round(Math.max(a.x, b.x)), y1 = Math.round(Math.max(a.y, b.y))
+      if (x1 - x0 >= 1 && y1 - y0 >= 1) selection.rect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, d.mode as Combine) // whole pixels, so the size shown is the size selected
     } else if (d.kind === 'lasso') {
       const sh = preview.get().shape!
       preview.set({ shape: null })

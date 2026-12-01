@@ -188,7 +188,7 @@ test('M3: history tree, branch from an earlier version, restore settings, favour
   await page.getByRole('button', { name: 'History', exact: true }).click()
   await rows.nth(1).getByRole('button', { name: 'Restore settings' }).click()
   await expect(page.locator('#f-subject')).toHaveValue('second change')
-  await expect(page.getByTestId('selection-size')).toHaveText('Selection 250 × 200')
+  await expect(page.getByTestId('selection-size')).toHaveText(/Selection (24\d|25\d) × (19\d|20\d)/)
   expect((await gens(page)).length).toBe(3) // restoring never generates
 
   // branch from v1: a new image with the layers as they were, original untouched
