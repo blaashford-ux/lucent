@@ -12,7 +12,7 @@ const gens = (page: Page) => invoke<{ id: string; request: { sent: { images: num
 const store = <T,>(page: Page, fn: string) => page.evaluate((f) => new Function('s', `return (${f})(s)`)((window as unknown as { __store: { getState: () => unknown } }).__store.getState()), fn) as Promise<T>
 const nav = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).first().click()
 
-test('M5: a character with five views is saved, cropped, extended by a sheet, shared across projects and reused', async () => {
+test('[A1][A2] M5: a character with five views is saved, cropped, extended by a sheet, shared across projects and reused', async () => {
   const root = tempRoot()
   const img = await makeImage(join(root, 'view.png'), 400, 600)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATHS: img } })
@@ -88,7 +88,7 @@ test('M5: a character with five views is saved, cropped, extended by a sheet, sh
   await s.close()
 })
 
-test('M5: save a setup with no generation, saved prompts, apply with ticks and modes, undo, style lock, update, edit, delete', async () => {
+test('[P1][P2][P3][P4][P5][P8] M5: save a setup with no generation, saved prompts, apply with ticks and modes, undo, style lock, update, edit, delete', async () => {
   const root = tempRoot()
   const refImg = await makeImage(join(root, 'ref.png'), 300, 300)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATHS: refImg } })
@@ -235,7 +235,7 @@ test('M5: save a setup with no generation, saved prompts, apply with ticks and m
   await s.close()
 })
 
-test('M5: missing items are named while the rest applies; export and import with name clashes', async () => {
+test('[P9][P10] M5: missing items are named while the rest applies; export and import with name clashes', async () => {
   const root = tempRoot()
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_SAVE: join(root, 'export.imgsetup'), LUCENT_TEST_DIALOG_SETUP_FILE: join(root, 'export.imgsetup') } })
   const { page } = s
@@ -287,7 +287,7 @@ test('M5: missing items are named while the rest applies; export and import with
   await s.close()
 })
 
-test('M5: a new project starts from saved setups in order, or another project, without opening any history', async () => {
+test('[P6][P7] M5: a new project starts from saved setups in order, or another project, without opening any history', async () => {
   const root = tempRoot()
   const refImg = await makeImage(join(root, 'ref.png'), 200, 200)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATHS: refImg } })

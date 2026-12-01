@@ -7,7 +7,7 @@ import { startStub } from './stub'
 
 const SECRET = 'sk-good'
 
-test('M1: key storage, exact sizes, style text, cost ledger (stub API)', async () => {
+test('[E2] M1: key storage, exact sizes, style text, cost ledger (stub API)', async () => {
   const stub = await startStub()
   const root = tempRoot()
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_PROVIDER: 'openai', LUCENT_OPENAI_BASE_URL: stub.url } })
@@ -86,7 +86,7 @@ test('M1: key storage, exact sizes, style text, cost ledger (stub API)', async (
   await stub.close()
 })
 
-test('M1: no key, and errors say what happened (E4, E5)', async () => {
+test('[E4][E5] M1: no key, and errors say what happened (E4, E5)', async () => {
   const stub = await startStub()
   const s = await launch({ env: { LUCENT_PROVIDER: 'openai', LUCENT_OPENAI_BASE_URL: stub.url } })
   const { page } = s
@@ -117,7 +117,7 @@ test('M1: no key, and errors say what happened (E4, E5)', async () => {
   await stub.close()
 })
 
-test('M1: mock-provider error messages, retry rules and offline', async () => {
+test('[E4][E5] M1: mock-provider error messages, retry rules and offline', async () => {
   const s = await launch({ env: { LUCENT_PROVIDER: 'mock' } })
   const { page } = s
   await newProject(page, 'Mock')
@@ -144,7 +144,7 @@ test('M1: mock-provider error messages, retry rules and offline', async () => {
   await s.close()
 })
 
-test('M1: missing file on accept, spend warning, advanced drawer, export, capability checks', async () => {
+test('[E5][G1][F3] M1: missing file on accept, spend warning, advanced drawer, export, capability checks', async () => {
   const root = tempRoot()
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_FOLDER: join(root, 'out') } })
   const { page } = s
@@ -222,7 +222,7 @@ test('M1: missing file on accept, spend warning, advanced drawer, export, capabi
   await s.close()
 })
 
-test('M1: first run asks for key and folder', async () => {
+test('[E1] M1: first run asks for key and folder', async () => {
   const root = tempRoot()
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), firstRun: true, env: { LUCENT_TEST_DIALOG_FOLDER: join(root, 'chosen') } })
   const { page } = s

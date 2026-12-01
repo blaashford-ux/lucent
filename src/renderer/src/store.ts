@@ -145,6 +145,7 @@ interface Store {
   setPreset: (p: PresetName) => void
   setParams: (p: Partial<GenParams>) => void
   run: () => Promise<void>
+  runNow: () => Promise<string | null>
   retry: () => Promise<void>
   cancelJob: (id: string) => Promise<void>
   retryJob: (id: string) => Promise<void>
@@ -161,6 +162,7 @@ interface Store {
   ask: (title: string, body: string, opts?: { confirmLabel?: string; danger?: boolean }) => Promise<boolean>
   openDialog: (d: Store['dialog']) => void
   pushHistory: (e: HistoryEntry) => void
+  confirmLeaveResult: () => Promise<boolean>
   branchFrom: (genId: string, index?: number) => Promise<void>
   restoreSettings: (genId: string) => Promise<void>
   mergeDown: () => Promise<void>
@@ -196,6 +198,8 @@ interface Store {
 }
 
 let toastId = 1
+const pendingSigs = new Set<string>()
+const sigOf = new Map<string, string>() // generation id -> signature, so a finished job frees its signature
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let formTimer: ReturnType<typeof setTimeout> | null = null
 let formDoc: string | null = null
@@ -247,6 +251,7 @@ export const useApp = create<Store>((set, get) => ({
         if (!isScene && !s.result && j.documentId === s.doc?.id && j.files.length) set({ result: { genId: j.id, index: 0 }, before: false })
       }
       if (j.status === 'failed' || j.status === 'cancelled') void get().refreshSpend()
+      if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') { const sg = sigOf.get(j.id); if (sg) { pendingSigs.delete(sg); sigOf.delete(j.id) } }
     })
     api.on('job:partial', (p) => set((s) => (s.jobs[p.id] ? { jobs: { ...s.jobs, [p.id]: { ...s.jobs[p.id], partial: p.dataUrl } } } : s)))
     api.on('job:error', ({ id, error }) => {
@@ -295,6 +300,7 @@ export const useApp = create<Store>((set, get) => ({
   },
 
   openDoc: async (id) => {
+    if (!(await get().confirmLeaveResult())) return
     await get().flush()
     const doc = await api.invoke('doc:open', { id })
     let form: FormState = { ...DEFAULT_FORM, width: doc.width, height: doc.height }
@@ -311,6 +317,7 @@ export const useApp = create<Store>((set, get) => ({
     if (open) set({ result: { genId: open.id, index: 0 } })
   },
   createDoc: async (name, w, h) => {
+    if (!(await get().confirmLeaveResult())) return
     const prev = get().form
     const prevDoc = get().doc
     const doc = await api.invoke('doc:create', { name, width: w, height: h })
@@ -319,6 +326,7 @@ export const useApp = create<Store>((set, get) => ({
     get().setForm({ width: w, height: h, ...(prevDoc ? inheritForm(prev, prevDoc) : {}) })
   },
   importImage: async (a) => {
+    if (!(await get().confirmLeaveResult())) return
     try {
       const doc = await api.invoke('doc:importImage', a)
       set({ docs: await api.invoke('doc:list', undefined) })
@@ -387,9 +395,26 @@ export const useApp = create<Store>((set, get) => ({
   run: async () => {
     const { doc, form, config } = get()
     if (!doc) return
+    // Double clicks never send twice (G3): an identical request that is still queued or running is not sent again.
+    const sig = JSON.stringify([doc.id, form.mode, form.fields, form.params, form.keeps, form.width, form.height, form.expand, form.refs, form.padding])
+    if (pendingSigs.has(sig)) return
+    pendingSigs.add(sig)
+    try {
+      const id = await get().runNow()
+      const done = id ? get().jobs[id] : null
+      if (id && !(done && ['done', 'failed', 'cancelled'].includes(done.status))) sigOf.set(id, sig) // still active: free it when it finishes
+      else pendingSigs.delete(sig)
+    } catch (e) {
+      pendingSigs.delete(sig)
+      throw e
+    }
+  },
+  runNow: async (): Promise<string | null> => {
+    const { doc, form, config } = get()
+    if (!doc) return null
     if (get().result) {
       get().toast({ kind: 'info', text: 'Accept, retry or discard the current result first.' })
-      return
+      return null
     }
     const est = get().estimate()
     const ledger = await api.invoke('ledger:summary', undefined)
@@ -399,7 +424,7 @@ export const useApp = create<Store>((set, get) => ({
     if (ledger.today + est > config.spendLimitDay) reasons.push(`Today you have spent US$${ledger.today.toFixed(2)}; this would pass your daily limit of US$${config.spendLimitDay.toFixed(2)}.`)
     if (reasons.length) {
       const ok = await get().ask('Send this request?', reasons.join('\n'), { confirmLabel: 'Generate' })
-      if (!ok) return
+      if (!ok) return null
     }
     const text = form.fields.subject.trim()
     if (text) {
@@ -410,7 +435,7 @@ export const useApp = create<Store>((set, get) => ({
     const extra: Partial<RunRequest> = {}
     if (form.mode === 'inpaint' || form.mode === 'markup') {
       const why = get().inpaintBlocker()
-      if (why) { get().toast({ kind: 'info', text: why }); return }
+      if (why) { get().toast({ kind: 'info', text: why }); return null }
       extra.selection = selection.isEmpty() ? undefined : selection.toTransfer()
       if (form.mode === 'markup') extra.markup = await markup.toPng()
       extra.featherPx = useTools.getState().feather
@@ -420,16 +445,17 @@ export const useApp = create<Store>((set, get) => ({
     }
     if (form.mode === 'outpaint') {
       const why = get().inpaintBlocker()
-      if (why) { get().toast({ kind: 'info', text: why }); return }
+      if (why) { get().toast({ kind: 'info', text: why }); return null }
       extra.expand = form.expand; extra.tileFill = form.tile; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock
     }
     if (form.mode === 'edit') { extra.padding = form.padding / 100; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock }
     extra.refs = form.refs
     extra.styleRefs = form.styleRefs
-    await api.invoke('gen:run', {
+    const started = await api.invoke('gen:run', {
       clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: form.params,
       width: form.mode === 'new' ? form.width : form.mode === 'outpaint' ? form.expand.w : doc.width, height: form.mode === 'new' ? form.height : form.mode === 'outpaint' ? form.expand.h : doc.height, keeps: form.keeps, ...extra
     })
+    return started.id
   },
   /** Why an inpaint cannot run yet, in words that say what to do (S5). Empty string when it can. */
   inpaintBlocker: () => {
@@ -553,6 +579,13 @@ export const useApp = create<Store>((set, get) => ({
   ask: (title, body, opts) =>
     new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
   openDialog: (dialog) => set({ dialog }),
+  /** Switching images while a result is open would hide it: ask first. It stays in History either way (F5). */
+  confirmLeaveResult: async () => {
+    if (!get().result) return true
+    const ok = await get().ask('Leave the open result?', 'You have a result that is not accepted yet. It stays in History, and you can reopen it from the strip under the canvas.', { confirmLabel: 'Leave it' })
+    if (ok) set({ result: null })
+    return ok
+  },
   captureSetup: () => capture(get().form, get().doc, get().appState),
   startFromPlate: async (assetId) => {
     const prev = get().form

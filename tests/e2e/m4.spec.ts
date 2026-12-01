@@ -186,7 +186,7 @@ test('M4: with a prompt, anchors, custom placement, blockers, and branch/compare
   await s.close()
 })
 
-test('M4: canvas size changes are one undo step and never lose pixels', async () => {
+test('[L2] M4: canvas size changes are one undo step and never lose pixels', async () => {
   const root = tempRoot()
   const src = await testImage(join(root, 'img.png'), 'horizontal', 640, 480)
   const s = await launch({ env: { LUCENT_TEST_DIALOG_PATH: src } })

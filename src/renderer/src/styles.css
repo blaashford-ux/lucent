@@ -89,3 +89,13 @@ table.sc td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .tools .lab { font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
 
 textarea { flex: none; }
+
+.tools { position: relative; padding-top: 28px; }
+.panel { padding-top: 28px; }
+.panel.right { padding-top: 32px; }
+.panel.collapsed { padding-top: 8px; }
+
+.panel.split { padding: 0; overflow: hidden; gap: 0; }
+.panel.split .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 30px 14px 10px; display: flex; flex-direction: column; gap: 9px; }
+.panel.split .panel-body > * { flex: none; }
+.panel.split .panel-foot { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--border); background: var(--bg); gap: 6px; }

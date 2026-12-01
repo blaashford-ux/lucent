@@ -242,7 +242,7 @@ export function CanvasView() {
       e.preventDefault()
       const r = el.getBoundingClientRect()
       const s = useApp.getState()
-      s.setZoom(s.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), { x: e.clientX - r.left, y: e.clientY - r.top }) // toward the cursor (C1)
+      s.setZoom(s.zoom * Math.min(2, Math.max(0.5, Math.exp(-e.deltaY * 0.0012))), { x: e.clientX - r.left, y: e.clientY - r.top }) // toward the cursor, by how far the wheel turned (C1)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)

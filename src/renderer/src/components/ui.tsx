@@ -166,3 +166,28 @@ export function Splitter(p: { panel: string; min: number; max: number; side?: 'l
   }
   return <div className={`splitter left${drag ? ' drag' : ''}`} onPointerDown={down} role="separator" aria-orientation="vertical" aria-label={`Resize ${p.panel} panel`} title="Drag to resize" />
 }
+
+
+/** Panels collapse to a narrow bar (W3). The state is remembered with the window layout. */
+export function useCollapsed(panel: string): [boolean, (v: boolean) => void] {
+  const collapsed = useApp((s) => !!s.appState?.collapsed?.[panel])
+  const patch = useApp((s) => s.patchAppState)
+  return [collapsed, (v) => patch({ collapsed: { ...(useApp.getState().appState?.collapsed ?? {}), [panel]: v } })]
+}
+
+export function CollapsedBar(p: { panel: string; label: string; side: 'left' | 'right' }) {
+  const [, set] = useCollapsed(p.panel)
+  return (
+    <div className="panel collapsed" style={{ width: 30, padding: '8px 3px', alignItems: 'center', borderLeft: p.side === 'right' ? '1px solid var(--border)' : undefined, borderRight: p.side === 'left' ? '1px solid var(--border)' : undefined }} data-testid={`collapsed-${p.panel}`}>
+      <button type="button" aria-label={`Expand ${p.label} panel`} title={`Expand ${p.label} panel`} onClick={() => set(false)} style={{ padding: '4px 6px' }}>{p.side === 'right' ? '«' : '»'}</button>
+      <span className="lab" style={{ writingMode: 'vertical-rl', marginTop: 8 }}>{p.label}</span>
+    </div>
+  )
+}
+
+export function CollapseButton(p: { panel: string; label: string; side: 'left' | 'right' }) {
+  const [, set] = useCollapsed(p.panel)
+  return (
+    <button type="button" aria-label={`Collapse ${p.label} panel`} title={`Collapse ${p.label} panel`} onClick={() => set(true)} style={{ position: 'absolute', top: 4, [p.side === 'right' ? 'right' : 'left']: 4, padding: '0 6px', zIndex: 6, background: 'transparent', border: 0, color: 'var(--muted)' }}>{p.side === 'right' ? '»' : '«'}</button>
+  )
+}

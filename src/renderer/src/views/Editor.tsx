@@ -5,7 +5,7 @@ import { restore } from '../engine/restore'
 import { SavedMenu } from '../components/SetupDialogs'
 import { useImg } from '../engine/images'
 import { SizeFields } from '../components/SizeFields'
-import { Btn, NumberField, Splitter, useNow } from '../components/ui'
+import { Btn, CollapseButton, CollapsedBar, NumberField, Splitter, useCollapsed, useNow } from '../components/ui'
 import { placeOriginal } from '@core/outpaint'
 import { selection, useSelectionVersion } from '../engine/selection'
 import { markup } from '../engine/markup'
@@ -37,14 +37,17 @@ function ToolStrip() {
   useSelectionVersion()
   const hasImage = !!doc?.layers.length
   const noSel = selection.isEmpty()
+  const [collapsedTools] = useCollapsed('tools')
   const pick = (id: Tool) => {
     setTool(id)
     if (id === 'markup') setForm({ mode: 'markup' })
     else if (mode === 'markup' && id !== 'move') setForm({ mode: 'inpaint' })
     else if (SELECTING.includes(id) && mode !== 'inpaint' && mode !== 'markup') setForm({ mode: 'inpaint' })
   }
+  if (collapsedTools) return <CollapsedBar panel="tools" label="Tools" side="left" />
   return (
     <div className="tools" style={{ width }} aria-label="Tools">
+      <CollapseButton panel="tools" label="Tools" side="left" />
       {TOOLS.map((x) => (
         <Btn key={x.id} on={tool === x.id} title={x.label} shortcut={x.shortcut} onClick={() => pick(x.id)}
           disabledReason={x.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
@@ -148,8 +151,11 @@ function LayersPanel() {
   const [renaming, setRenaming] = useState<string | null>(null)
   const sel = doc?.layers.find((l) => l.id === selectedLayer)
   const setSel = (id: string) => useApp.setState({ selectedLayer: id })
+  const [collapsed] = useCollapsed('layers')
+  if (collapsed) return <CollapsedBar panel="layers" label="Layers" side="right" />
   return (
     <div className="panel" style={{ width }} aria-label="Layers">
+      <CollapseButton panel="layers" label="Layers" side="right" />
       <Splitter panel="layers" min={140} max={360} />
       <div className="lab">Layers</div>
       {!doc?.layers.length && <div className="muted">Layers appear here when you accept a result.</div>}
@@ -330,10 +336,14 @@ function PromptPanel() {
   useSelectionVersion()
   const blocker = form.mode === 'inpaint' || form.mode === 'markup' || form.mode === 'outpaint' ? s.inpaintBlocker() : ''
   const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : form.mode === 'edit' && !form.fields.subject.trim() && !form.fields.background.trim() ? 'Describe the change in Subject or Background first.' : undefined
+  const [collapsedRight] = useCollapsed('right')
   const modeReason = (m: string) => (m === 'new' ? undefined : doc?.layers.length ? undefined : `${m === 'edit' ? 'Edit' : m === 'outpaint' ? 'Outpaint' : 'Inpaint'} needs an image on the canvas. Open one or generate one first.`)
+  if (collapsedRight) return <CollapsedBar panel="right" label="Prompt" side="right" />
   return (
-    <aside className="panel right" style={{ width }} aria-label="Prompt">
+    <aside className="panel right split" style={{ width }} aria-label="Prompt">
+      <CollapseButton panel="right" label="Prompt" side="right" />
       <Splitter panel="right" min={260} max={520} />
+      <div className="panel-body">
       <div className="row">
         {MODES.map((m) => (
           <Btn key={m.id} on={form.mode === m.id || (m.id === 'inpaint' && form.mode === 'markup')} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => { setForm({ mode: m.id, ...(m.id === 'outpaint' && doc && form.expand.w < doc.width ? { expand: { ...form.expand, w: Math.round(doc.width * 1.5 / 16) * 16, h: doc.height } } : {}) }); if (m.id === 'inpaint' && useTools.getState().tool === 'markup') useTools.getState().setTool('brush') }}>{m.label}</Btn>
@@ -385,7 +395,8 @@ function PromptPanel() {
         <Btn small ariaLabel="More variants" disabledReason={form.params.n >= 4 ? 'Use Advanced settings for more than 4.' : undefined} onClick={() => s.setParams({ n: form.params.n + 1 })}>+</Btn>
       </div>
       <Btn onClick={() => s.openDialog('advanced')}>Advanced settings</Btn>
-      <div className="col sticky-foot">
+      </div>
+      <div className="panel-foot col">
         <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
         <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>{form.mode === 'outpaint' ? 'Expand' : 'Generate'} (Ctrl+Enter)</Btn>
       </div>

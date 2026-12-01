@@ -21,7 +21,7 @@ async function texturedImage(file: string, w = 1024, h = 640) {
   return file
 }
 
-test('M3: prompt to edit, auto-align, variants, compare, restore brush, merge', async () => {
+test('[C6][L1][L2][G4] M3: prompt to edit, auto-align, variants, compare, restore brush, merge', async () => {
   const root = tempRoot()
   const src = await texturedImage(join(root, 'tex.png'))
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATH: src } })
@@ -116,7 +116,7 @@ test('M3: prompt to edit, auto-align, variants, compare, restore brush, merge', 
   await s.close()
 })
 
-test('M3: history tree, branch from an earlier version, restore settings, favourites, delete rules', async () => {
+test('[C6][L3][L4][G5][G7] M3: history tree, branch from an earlier version, restore settings, favourites, delete rules', async () => {
   const root = tempRoot()
   const src = await texturedImage(join(root, 'tex.png'), 1024, 640)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATH: src } })

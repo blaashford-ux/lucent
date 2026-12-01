@@ -231,6 +231,8 @@ export function SavedMenu(p: { part: 'style' | 'subject' | 'background'; text: s
     window.addEventListener('keydown', esc, true)
     return () => { window.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc, true) }
   }, [open])
+  const recentAll = useApp((s) => s.recentPrompts)
+  const recent = p.part === 'subject' ? recentAll : []
   const mine = setups.filter((s) => isPromptOnly(s.parts) && s.parts[p.part] !== undefined && (s.name + (s.parts[p.part] as { text: string }).text).toLowerCase().includes(q.toLowerCase()))
   const insert = async (s: SetupRecord, mode: 'replace' | 'append') => {
     const store = useApp.getState()
@@ -254,6 +256,15 @@ export function SavedMenu(p: { part: 'style' | 'subject' | 'background'; text: s
       {open && (
         <div className="menu" role="dialog" aria-label={`Saved ${p.part} prompts`} style={{ top: 28, right: 0, left: 'auto', minWidth: 300, padding: 8 }} data-testid="saved-menu">
           <input aria-label="Search saved prompts" autoFocus placeholder="Search saved prompts" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: '100%', marginBottom: 6 }} />
+          {recent.length > 0 && (
+            <div className="col" style={{ gap: 4, marginBottom: 6 }} data-testid="recent-prompts">
+              <div className="lab">Recent</div>
+              {recent.filter((r) => r.toLowerCase().includes(q.toLowerCase())).slice(0, 6).map((r) => (
+                <button key={r} type="button" className="box" style={{ textAlign: 'left', padding: '4px 8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r}
+                  onClick={() => { void useApp.getState().applySnapshot('Insert recent prompt', { subject: { text: r } }); setOpen(false) }}>{r}</button>
+              ))}
+            </div>
+          )}
           <div className="col" style={{ maxHeight: 220, overflow: 'auto', gap: 4 }}>
             {mine.length === 0 && <div className="muted" style={{ padding: 6 }}>{setups.some((s) => isPromptOnly(s.parts) && s.parts[p.part] !== undefined) ? 'Nothing matches.' : `No saved ${p.part} prompts yet. Type one and save it below.`}</div>}
             {mine.map((s) => (

@@ -13,7 +13,7 @@ const selSize = async (page: import('@playwright/test').Page) => {
 }
 const near = (a: number, b: number, tol = 4) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThanOrEqual(tol)
 
-test('M2: inpaint keeps every pixel outside the feathered selection byte-identical and applies style lock', async () => {
+test('[S5][G6] M2: inpaint keeps every pixel outside the feathered selection byte-identical and applies style lock', async () => {
   const root = tempRoot()
   const src = await noiseImage(join(root, 'noise.png'), 1200, 800)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATH: src, LUCENT_TEST_DIALOG_FOLDER: join(root, 'out') } })
@@ -120,7 +120,7 @@ test('M2: style text is inserted word for word and a new image keeps its locked 
   await s.close()
 })
 
-test('M2: selection tools, modifiers, brush size, undo, and survival across errors and mode changes', async () => {
+test('[S1][S2][S3][S4][S5] M2: selection tools, modifiers, brush size, undo, and survival across errors and mode changes', async () => {
   const root = tempRoot()
   // left half light, right half dark, so flood select has an edge to stop at
   const half = join(root, 'half.png')
@@ -209,7 +209,7 @@ test('M2: selection tools, modifiers, brush size, undo, and survival across erro
   await s.close()
 })
 
-test('M2: markup mode sends markup instead of a mask', async () => {
+test('[S1] M2: markup mode sends markup instead of a mask', async () => {
   const root = tempRoot()
   const src = await noiseImage(join(root, 'n.png'), 900, 600)
   const s = await launch({ env: { LUCENT_TEST_DIALOG_PATH: src } })
@@ -239,7 +239,7 @@ test('M2: markup mode sends markup instead of a mask', async () => {
   await s.close()
 })
 
-test('M2: painting stays smooth on a 3840 x 3840 image (C7)', async () => {
+test('[C7] M2: painting stays smooth on a 3840 x 3840 image (C7)', async () => {
   const root = tempRoot()
   const big = join(root, 'big.png')
   await sharp({ create: { width: 3840, height: 3840, channels: 3, background: '#445566' } }).png().toFile(big)

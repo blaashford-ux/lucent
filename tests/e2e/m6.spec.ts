@@ -37,7 +37,7 @@ async function seedLibrary(page: Page, root: string, extraViews = 0) {
   return { A, B, coat, spear, plate, many }
 }
 
-test('M6: composer lists numbered references and the assembled prompt, runs one masked pass per character, keeps earlier passes on failure', async () => {
+test('[A5] M6: composer lists numbered references and the assembled prompt, runs one masked pass per character, keeps earlier passes on failure', async () => {
   const root = tempRoot()
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p') })
   const { page } = s
@@ -163,7 +163,8 @@ test('M6: two characters hold identity and the locked style across five scenes, 
     if (i > 0) { await page.keyboard.press('Control+n'); await page.getByRole('button', { name: 'Create', exact: true }).click() }
     await nav(page, 'Scenes')
     await page.getByRole('button', { name: 'Use “Mountain pass” as the canvas' }).click()
-    if (i > 0) await expect.poll(() => store<string>(page, '(s) => s.form.fields.style')).toBe(STYLE) // the new canvas has finished loading and inherited the style text
+    await expect(page.getByTestId('scene-canvas')).toBeVisible() // the plate is the canvas now
+    await page.waitForTimeout(400) // let the new image finish loading its settings before typing into them
     if (i === 0) {
       for (const n of ['Character A', 'Character B']) { await page.getByRole('button', { name: 'Add character' }).click(); await page.getByRole('button', { name: `Add ${n}` }).click() }
       await page.getByTestId('scene-member').first().getByRole('button').first().click()

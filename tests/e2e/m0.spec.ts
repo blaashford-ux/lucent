@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { join } from 'node:path'
 import { launch, makeImage, menu, newProject, setSize, shot, tempRoot } from './helpers'
 
-test('M0: open an image, run a mock job, reopen the project intact', async () => {
+test('[C3][F2][W5] M0: open an image, run a mock job, reopen the project intact', async () => {
   const root = tempRoot()
   const img = await makeImage(join(root, 'source.png'), 1200, 800)
   let s = await launch({ userData: join(root, 'ud'), projects: join(root, 'proj'), env: { LUCENT_TEST_DIALOG_PATH: img } })

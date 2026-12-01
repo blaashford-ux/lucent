@@ -101,7 +101,7 @@ test('M7: backup, export all images, and a project that opens again from its bac
   await s2.close()
 })
 
-test('M7: a missing image file is named instead of silently showing nothing', async () => {
+test('[E5] M7: a missing image file is named instead of silently showing nothing', async () => {
   const root = tempRoot()
   const img = await makeImage(join(root, 'm.png'), 400, 300)
   const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_PATH: img } })
@@ -119,7 +119,7 @@ test('M7: a missing image file is named instead of silently showing nothing', as
   await s.close()
 })
 
-test('M7: partial previews show while a request runs (G2), and closing the window asks first (W6)', async () => {
+test('[G2][W5][W6] M7: partial previews show while a request runs (G2), and closing the window asks first (W6)', async () => {
   const s = await launch({ env: { LUCENT_MOCK_DELAY: '2500' } })
   const { page } = s
   await setSize(s.app, 1280, 720)
