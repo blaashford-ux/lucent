@@ -37,7 +37,7 @@ export function AdvancedDialog() {
         {sel('quality', 'Quality', p.quality, caps.qualities.map((q) => [q, q, note(q)]), (x) => setParams({ quality: x as Quality }))}
         {caps.complexity && sel('complexity', 'Complexity', p.complexity, [['low', 'low (focused edits)'], ['medium', 'medium'], ['high', 'high (default)']], (x) => setParams({ complexity: x as Complexity }))}
         {sel('background', 'Background', p.background, [['auto', 'auto'], ['opaque', 'opaque'], ['transparent', 'transparent', caps.transparency ? note('transparency') : 'not supported']], (x) => setParams({ background: x as BackgroundMode }))}
-        {sel('format', 'Output format', p.outputFormat, [['png', 'png'], ['jpeg', 'jpeg'], ['webp', 'webp'], ['gif', 'gif', caps.gifSvg ? undefined : 'not supported'], ['svg', 'svg (generation only)', caps.gifSvg ? undefined : 'not supported']], (x) => setParams({ outputFormat: x as OutputFormat }))}
+        {sel('format', 'Output format', p.outputFormat, [['png', 'png'], ['jpeg', 'jpeg'], ['webp', 'webp'], ['gif', 'gif', !caps.gifSvg ? 'not supported' : form.mode !== 'new' ? 'new images only' : undefined], ['svg', 'svg (new images only)', !caps.gifSvg ? 'not supported' : form.mode !== 'new' ? 'new images only' : undefined]], (x) => setParams({ outputFormat: x as OutputFormat }))}
         {sel('moderation', 'Moderation', p.moderation, [['auto', 'auto'], ['low', 'low (relaxes the filter a little)']], (x) => setParams({ moderation: x as Moderation }))}
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 14 }}>
@@ -115,6 +115,7 @@ export function ExportDialog() {
   const [folder, setFolder] = useState(appState?.exportDir ?? '')
   const [err, setErr] = useState('')
   if (!doc) return null
+  const srcLayers = doc.layers.filter((l) => l.source)
   const ratio = doc.width / doc.height
   const alphaOk = format !== 'jpeg'
   const go = async () => {
@@ -158,6 +159,23 @@ export function ExportDialog() {
           <label className="row" title={alphaOk ? undefined : 'JPEG cannot store transparency.'}><input type="checkbox" checked={keepAlpha && alphaOk} disabled={!alphaOk} onChange={(e) => setKeepAlpha(e.target.checked)} /> Keep transparency</label>
           {!(keepAlpha && alphaOk) && <label className="row">Fill with <input type="color" aria-label="Fill colour" value={bg} onChange={(e) => setBg(e.target.value)} style={{ width: 48, padding: 1 }} /></label>}
         </div>
+        {srcLayers.length > 0 && (
+          <div className="box col" style={{ padding: 10 }} data-testid="export-original">
+            <div className="lab">Original files</div>
+            <div className="muted">These layers came from a vector or animated file. You can export that original as it is.</div>
+            {srcLayers.map((l) => (
+              <div key={l.id} className="row">
+                <span className="grow">{l.name} ({l.source!.split('.').pop()!.toUpperCase()})</span>
+                <Btn small disabledReason={folder ? undefined : 'Choose a folder first.'} onClick={async () => {
+                  try {
+                    const r = await api.invoke('export:original', { documentId: doc.id, layerId: l.id, folder, name: `${name}-${l.name}`.replace(/\s+/g, '-') })
+                    toast({ kind: 'info', text: `Exported ${r.path}` })
+                  } catch (e) { setErr((e as Error).message) }
+                }}>Export original</Btn>
+              </div>
+            ))}
+          </div>
+        )}
         {err && <div className="err" role="alert">{err}</div>}
       </div>
     </Modal>

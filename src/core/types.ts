@@ -40,6 +40,8 @@ export interface Layer {
   generationId?: string
   /** Scene composer: the cast member this layer was generated for. */
   castId?: string
+  /** The original file this layer was rendered from (an SVG or GIF), kept alongside the raster layer. */
+  source?: string
 }
 
 export interface DocumentData {

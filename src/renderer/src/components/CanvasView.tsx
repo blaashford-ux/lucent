@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Group, Image as KImage, Layer, Rect, Stage } from 'react-konva'
 import type Konva from 'konva'
-import { loadImage, useImg } from '../engine/images'
+import { api } from '../api'
+import { loadImage, useImg, useMissingFiles } from '../engine/images'
 import { restore, useRestoreFrame } from '../engine/restore'
 import { useShallow } from 'zustand/react/shallow'
 import { outpaintView, useApp } from '../store'
@@ -396,6 +397,7 @@ export function CanvasView() {
   const onDouble = () => { if (preview.get().shape?.kind === 'polygon') finishPolygon() }
 
   const stage = useApp((s) => s.stage)
+  const missing = useMissingFiles().filter((m) => doc?.layers.some((l) => l.file === m))
   const topLayerIdx = doc ? doc.layers.length - 1 : -1
   const showResult = !!result && !before && resultImg
   const cursor = panning ? 'grabbing' : space ? 'grab' : (tool === 'brush' || tool === 'eraser' || tool === 'restore') ? 'none' : SELECT_TOOLS.includes(tool) || tool === 'markup' ? 'crosshair' : 'default'
@@ -421,6 +423,12 @@ export function CanvasView() {
       {doc && (dw > 0 || emptyDoc) && <OverlayHost />}
       {doc && <ShapesSvg />}
       <CursorRing />
+      {missing.length > 0 && (
+        <div className="box" role="alert" data-testid="missing-banner" style={{ position: 'absolute', top: 10, left: 10, right: 10, padding: 10, zIndex: 8, borderColor: 'var(--danger)' }}>
+          <strong>Some image files are missing:</strong> {missing.map((m) => m.split('/').pop()).join(', ')}. They were moved or deleted outside Lucent. Restore them into the project folder, or delete the layer.
+          <button type="button" style={{ marginLeft: 10 }} onClick={() => void api.invoke('project:reveal', { folder: useApp.getState().project!.folder })}>Show project in Explorer</button>
+        </div>
+      )}
       {!doc && <Empty title="No image open">Create a new image (Ctrl+N), open one (Ctrl+O), or drop an image file here.</Empty>}
       {doc && emptyDoc && !result && (
         <div className="empty" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>

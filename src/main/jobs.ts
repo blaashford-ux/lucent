@@ -46,6 +46,8 @@ export class JobQueue {
     if (existing) return { id: existing.id } // double clicks never send twice (G3)
     const cfg = getConfig()
     const id = randomUUID()
+    // SVG and GIF are for generating a new image. Edits are composited as raster, so they go out as PNG.
+    if (req.mode !== 'new' && (req.params.outputFormat === 'svg' || req.params.outputFormat === 'gif')) req = { ...req, params: { ...req.params, outputFormat: 'png' } }
     // Scene references from the library are copied into the project, so the project keeps its own copy (P7)
     const scene = req.scene ? { ...req.scene, refs: await Promise.all(req.scene.refs.map(async (r) => ({ ...r, key: await this.resolveRef(r.key) }))) } : undefined
     // Selection and markup are saved with the record, so any edit can be reproduced later (G7).

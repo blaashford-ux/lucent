@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, errorInfo } from './api'
 import { useApp } from './store'
 import { useTools } from './tools'
 import { selection } from './engine/selection'
@@ -56,6 +56,18 @@ export const commands: Command[] = [
   { id: 'file.export', label: 'Export…', menu: 'File', shortcut: 'Ctrl+Shift+E', keys: ['ctrl+shift+e'], enabled: () => (S().doc?.layers.length ? true : 'There is nothing to export yet.'), run: () => S().openDialog('export') },
   { id: 'file.saveSetup', label: 'Save setup…', menu: 'File', shortcut: 'Ctrl+Shift+S', keys: ['ctrl+shift+s'], separatorBefore: true, enabled: needProject, run: () => { useApp.setState({ saveOnly: null }); S().openDialog('saveSetup') } },
   { id: 'file.loadSetup', label: 'Load setup…', menu: 'File', shortcut: 'Ctrl+Shift+O', keys: ['ctrl+shift+o'], enabled: needProject, run: () => S().openDialog('loadSetup') },
+  { id: 'file.backup', label: 'Back up project…', menu: 'File', enabled: needProject, run: async () => {
+      const f = await api.invoke('dialog:folder', { title: 'Back up to folder' })
+      if (!f) return
+      await S().flush()
+      try { const r = await api.invoke('project:backup', { folder: f }); S().toast({ kind: 'info', text: `Backed up to ${r.path}` }) } catch (e) { S().toast({ kind: 'error', text: errorInfo(e).message, error: errorInfo(e) }) }
+    } },
+  { id: 'file.exportAll', label: 'Export all images…', menu: 'File', enabled: needProject, run: async () => {
+      const f = await api.invoke('dialog:folder', { title: 'Export every image to folder' })
+      if (!f) return
+      await S().flush()
+      try { const r = await api.invoke('project:exportAll', { folder: f }); S().toast({ kind: 'info', text: `Exported ${r.count} image${r.count === 1 ? '' : 's'} to ${r.folder}` }) } catch (e) { S().toast({ kind: 'error', text: errorInfo(e).message, error: errorInfo(e) }) }
+    } },
   { id: 'file.showInExplorer', label: 'Show project in Explorer', menu: 'File', separatorBefore: true, enabled: needProject, run: () => api.invoke('project:reveal', { folder: S().project!.folder }) },
   { id: 'file.closeProject', label: 'Close project', menu: 'File', enabled: needProject, run: () => S().closeProject() },
   { id: 'file.exit', label: 'Exit', menu: 'File', run: () => api.invoke('app:quit', undefined) },

@@ -15,12 +15,12 @@ import { flushState, getConfig, getState, setConfig, setState } from './state'
 import { providerName, providerKind, getProvider } from './providers'
 import { keyStore } from './secrets'
 import { readLedger, summarise } from './ledger'
-import { exportDocument, renderLayers } from './exporter'
+import { exportDocument, renderDocument, renderLayers } from './exporter'
 import { runCapabilityChecks } from './capabilities'
 import { extractAsset, generateSheet } from './assetgen'
 import { Library, type SetupFile } from './library'
 import Database from 'better-sqlite3'
-import { writeFileAtomic } from './fsutil'
+import { uniquePath, writeFileAtomic } from './fsutil'
 import type { SetupData } from '../core/setup'
 import { describeParts } from '../core/setup'
 import type { Asset } from '../core/library'
@@ -306,6 +306,27 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const r = await dialog.showOpenDialog(getWindow()!, { title: 'Open project folder', properties: ['openDirectory'] })
       return r.canceled ? null : r.filePaths[0]
     },
+    'project:backup': async ({ folder }) => {
+      const p = requireProject()
+      p.db.pragma('wal_checkpoint(TRUNCATE)') // fold the write-ahead log in, so the copy is a complete project
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const dest = join(folder, `${safeName(p.info.name)} backup ${stamp}`)
+      await fs.cp(p.folder, dest, { recursive: true })
+      return { path: dest }
+    },
+    'project:exportAll': async ({ folder }) => {
+      const p = requireProject()
+      await fs.mkdir(folder, { recursive: true })
+      let count = 0
+      for (const d of p.listDocs()) {
+        const doc = p.getDoc(d.id)
+        if (!doc.layers.length) continue
+        const file = await uniquePath(folder, `${safeName(doc.name)}.png`)
+        await writeFileAtomic(file, await renderDocument(p, doc))
+        count++
+      }
+      return { count, folder }
+    },
     'project:saveVersion': async ({ name }) => {
       const p = requireProject()
       const docId = p.getKv('lastDocument')
@@ -354,6 +375,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       doc.layers.push(await p.layerFromFile(rel, 'Original'))
       p.saveDoc(doc)
       return doc
+    },
+    'export:original': async ({ documentId, layerId, folder, name }) => {
+      const p = requireProject()
+      const l = p.getDoc(documentId).layers.find((x) => x.id === layerId)
+      if (!l?.source) throw Object.assign(new Error('That layer has no original SVG or GIF file.'), { code: 'invalid_request' })
+      const dest = join(folder, `${safeName(name)}${extname(l.source)}`)
+      await fs.mkdir(folder, { recursive: true })
+      await fs.copyFile(p.abs(l.source), dest)
+      return { path: dest }
     },
     'doc:copyImage': async ({ file }) => {
       const p = requireProject()
@@ -462,6 +492,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const doc: DocumentData = p.getDoc(documentId)
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || `Result`).slice(0, 40))
       layer.generationId = g.id
+      const src = (g.request as { sources?: (string | null)[] }).sources?.[index]
+      if (src) layer.source = src
       const sc = (g.request as { scene?: { castIds: string[]; names: string[] } }).scene
       if (sc) { layer.castId = sc.castIds.length === 1 ? sc.castIds[0] : undefined; layer.name = sc.names.join(' + ').slice(0, 40) }
       const place = (g.request as { placement?: { x: number; y: number } }).placement

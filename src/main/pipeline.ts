@@ -68,8 +68,14 @@ export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Prom
 
   // 2. Process to the exact target size.
   const files: string[] = []
+  const sources: (string | null)[] = []
+  const fmt = pr.outputFormat
   for (let i = 0; i < result.images.length; i++) {
-    let img = sharp(result.images[i])
+    // SVG and GIF originals are kept as they came; the canvas layer is a raster of them (first frame for a GIF).
+    if (fmt === 'svg' || fmt === 'gif') sources.push(await ctx.project.saveFile('images', `${g.id}-${i + 1}.${fmt}`, result.images[i]))
+    else sources.push(null)
+    let img = sharp(result.images[i], fmt === 'svg' ? { density: 144 } : {})
+    if (fmt === 'svg') img = img.resize(fit.request.w, fit.request.h, { fit: 'fill' })
     if (fit.mode === 'crop') {
       const left = Math.floor(fit.trim.w / 2)
       const top = Math.floor(fit.trim.h / 2)
@@ -80,5 +86,6 @@ export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Prom
     files.push(await ctx.project.saveFile('images', `${g.id}-${i + 1}.png`, await img.png().toBuffer()))
   }
   g.files = files
+  if (sources.some(Boolean)) g.request = { ...g.request, sources }
   return g
 }

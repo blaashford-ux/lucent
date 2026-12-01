@@ -64,16 +64,18 @@ export class MockProvider implements ImageProvider {
     this.requests.push(req)
     this.opts.onRequest?.(req)
     const delay = req.prompt.includes('[[slow]]') ? 5000 : (this.opts.delayMs ?? 40)
-    await sleep(delay, ctx.signal)
+    // work for half the time, send partial previews if asked, then finish: the way a streaming model behaves
+    await sleep(Math.floor(delay / 2), ctx.signal)
     this.fail(req.prompt)
     const { w, h } = req.size
     const images: Buffer[] = []
     for (let i = 0; i < req.n; i++) {
       for (let p = 0; p < req.partialImages; p++) {
-        ctx.onPartial?.(await this.render(Math.max(16, w >> 3), Math.max(16, h >> 3), req, i, 'partial'), p)
+        ctx.onPartial?.(await this.render(Math.max(16, w >> 3), Math.max(16, h >> 3), { ...req, outputFormat: 'png' }, i, 'partial'), p)
       }
-      images.push(await this.render(w, h, req, i))
     }
+    await sleep(Math.ceil(delay / 2), ctx.signal)
+    for (let i = 0; i < req.n; i++) images.push(await this.render(w, h, req, i))
     const usage = {
       inputTokens: Math.round(req.prompt.length / 4) + (req.images?.length ?? 0) * 1100,
       outputTokens: Math.round(((w * h) / 1_000_000) * 1000) * req.n,
@@ -98,6 +100,10 @@ export class MockProvider implements ImageProvider {
 <text x="${w * 0.04}" y="${h * 0.95}" font-size="${Math.max(10, h * 0.04)}" fill="#fff" font-family="sans-serif">${label}</text></svg>`
     const base = sharp(Buffer.from(svg))
     if (req.kind === 'edit' && req.images?.[0]) return this.renderEdit(req, w, h, c)
+    if (req.outputFormat === 'svg') return Buffer.from(svg) // real vector output
+    if (req.outputFormat === 'gif') return base.gif().toBuffer()
+    if (req.outputFormat === 'jpeg') return base.jpeg({ quality: req.compression }).toBuffer()
+    if (req.outputFormat === 'webp') return base.webp({ quality: req.compression }).toBuffer()
     return base.png().toBuffer()
   }
 

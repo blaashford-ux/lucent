@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electron'
 import { join } from 'node:path'
 import { registerHandler, registerScheme } from './protocol'
 import { flushState, getState, setState } from './state'
@@ -96,6 +96,16 @@ function createWindow() {
     }
   })
 
+  // T2: right-click menu with spelling suggestions and standard editing, in every text field.
+  win.webContents.on('context-menu', (_e, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (params.isEditable) {
+      for (const w of params.dictionarySuggestions.slice(0, 5)) items.push({ label: w, click: () => win?.webContents.replaceMisspelling(w) })
+      if (params.misspelledWord) items.push({ label: 'Add to dictionary', click: () => win?.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) }, { type: 'separator' })
+      items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' })
+    } else if (params.selectionText) items.push({ role: 'copy' })
+    if (items.length) Menu.buildFromTemplate(items).popup()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
