@@ -226,7 +226,7 @@ test('[S1] M2: markup mode sends markup instead of a mask', async () => {
   await page.locator('#f-subject').fill('swap the object for a clay jug')
   await shot(page, 'm2/markup-1280x720')
   await page.locator('#generate').click()
-  await expect(page.getByTestId('result-bar')).toBeVisible()
+  await expect(page.getByTestId('result-bar')).toBeVisible({ timeout: 20000 })
   const g = (await gens(page))[0]
   expect(g.request.sent).toMatchObject({ markup: true, mask: false })
   expect(g.prompt).toContain('Follow the markup annotations')

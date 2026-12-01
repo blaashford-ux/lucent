@@ -524,9 +524,6 @@ export const useApp = create<Store>((set, get) => ({
       jobs: { ...s.jobs, [result.genId]: { ...s.jobs[result.genId], accepted: true } }
     }))
     set({ docs: await api.invoke('doc:list', undefined) })
-    // the first image is in: the next step is editing it, and its description must not leak into inpaint or outpaint
-    const f = get().form
-    if (f.mode === 'new') get().setForm({ mode: 'edit', fields: { ...f.fields, subject: '' } })
   },
   discard: () => {
     const r = get().result
