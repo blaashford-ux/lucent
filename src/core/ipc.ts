@@ -118,6 +118,14 @@ export interface IpcMap {
   'gen:discard': [{ id: string }, void]
   'gen:list': [{ documentId?: string; limit?: number }, GenerationRecord[]]
   'gen:get': [{ id: string }, GenerationRecord | null]
+  'gen:delete': [{ id: string }, void]
+  'doc:branch': [{ genId: string; index: number; name?: string }, DocumentData]
+  'doc:mergeDown': [{ documentId: string; layerId: string }, DocumentData]
+  'doc:flatten': [{ documentId: string }, DocumentData]
+  'doc:delete': [{ id: string }, void]
+  'doc:rename': [{ id: string; name: string }, void]
+  'file:read': [{ rel: string }, ArrayBuffer]
+  'layer:replacePixels': [{ data: ArrayBuffer; name: string }, { file: string }]
   'gen:favourite': [{ id: string; value: boolean }, void]
   'kv:get': [{ key: string }, string | null]
   'kv:set': [{ key: string; value: string }, void]
@@ -139,7 +147,7 @@ export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:saveVersion',
   'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',
-  'gen:run', 'gen:cancel', 'gen:remove', 'gen:accept', 'gen:discard', 'gen:list', 'gen:get', 'gen:favourite',
+  'gen:run', 'gen:cancel', 'gen:remove', 'gen:accept', 'gen:discard', 'gen:list', 'gen:get', 'gen:favourite', 'gen:delete', 'doc:branch', 'doc:mergeDown', 'doc:flatten', 'doc:delete', 'doc:rename', 'file:read', 'layer:replacePixels',
   'spend:today', 'spend:total', 'kv:get', 'kv:set'
 ]
 export const EVENT_CHANNELS: (keyof EventMap)[] = ['job:update', 'job:partial', 'job:error', 'menu:command', 'app:before-close']

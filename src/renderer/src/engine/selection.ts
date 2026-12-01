@@ -4,6 +4,7 @@ import {
   type Combine, type Mask, type Rect
 } from '@core/mask'
 import type { HistoryEntry } from '../store'
+import { loadImage } from './images'
 
 /** Region bytes saved for undo: only the part of the mask an operation touched. */
 interface Patch {
@@ -219,6 +220,21 @@ class SelectionEngine {
   }
   grow(n: number) {
     this.apply(n > 0 ? 'Grow selection' : 'Shrink selection', (m) => { morph(m, n); return { x: 0, y: 0, w: m.w, h: m.h } })
+  }
+  /** Restore a selection saved with a history item (a one-channel PNG at document size). */
+  async loadFromFile(rel: string) {
+    const img = await loadImage(rel)
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const g = c.getContext('2d', { willReadFrequently: true })!
+    g.drawImage(img, 0, 0)
+    const px = g.getImageData(0, 0, c.width, c.height).data
+    if (c.width !== this.mask.w || c.height !== this.mask.h) throw new Error('The saved selection does not match this image size.')
+    this.apply('Restore selection', (m) => {
+      for (let i = 0; i < m.data.length; i++) m.data[i] = px[i * 4]
+      return { x: 0, y: 0, w: m.w, h: m.h }
+    })
   }
   /** Raw bytes to send to the main process. */
   toTransfer(): { w: number; h: number; data: ArrayBuffer } {

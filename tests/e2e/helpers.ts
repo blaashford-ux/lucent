@@ -40,6 +40,7 @@ export async function launch(opts: { userData?: string; projects?: string; env?:
   })
   const app = await electron.launch({ args: ['--no-sandbox', '--disable-gpu', resolve('out/main/index.js')], env })
   const page = await app.firstWindow()
+  page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message, (e.stack ?? '').split('\n').slice(0, 4).join(' | ')))
   await page.waitForSelector('#app')
   if (opts.size) await setSize(app, ...opts.size)
   return { app, page, userData, projects, close: () => app.close().catch(() => undefined) }

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, safeStorage, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { basename, extname } from 'node:path'
+import { basename, extname, resolve, sep } from 'node:path'
 import sharp from 'sharp'
 import { INVOKE_CHANNELS, type IpcMap } from '../core/ipc'
 import { toErrorInfo } from '../core/errors'
@@ -14,7 +14,7 @@ import { flushState, getConfig, getState, setConfig, setState } from './state'
 import { providerName, providerKind, getProvider } from './providers'
 import { keyStore } from './secrets'
 import { readLedger, summarise } from './ledger'
-import { exportDocument } from './exporter'
+import { exportDocument, renderLayers } from './exporter'
 import { runCapabilityChecks } from './capabilities'
 import { isTest, userDataDir } from './paths'
 import { safeName } from './fsutil'
@@ -173,6 +173,77 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
     'gen:remove': ({ id }) => jobs.cancel(id),
     'gen:get': ({ id }) => requireProject().getGen(id),
     'gen:list': ({ documentId, limit }) => requireProject().listGens(documentId, limit),
+    'gen:delete': async ({ id }) => {
+      const p = requireProject()
+      const g = p.getGen(id)
+      if (!g) return
+      const used = p.filesInUse()
+      if (g.files.some((f) => used.has(f))) throw Object.assign(new Error('A layer still uses this result. Delete or replace the layer first.'), { code: 'invalid_request' })
+      // Files go to the Recycle Bin, so nothing paid-for is destroyed without a way back.
+      for (const f of [...g.files, ...g.rawFiles]) await shell.trashItem(p.abs(f)).catch(() => undefined)
+      p.deleteGen(id)
+    },
+    'doc:branch': async ({ genId, index, name }) => {
+      const p = requireProject()
+      const g = p.getGen(genId)
+      if (!g || !g.files[index]) throw Object.assign(new Error('That version has no image file.'), { code: 'ENOENT' })
+      const rq = g.request as { baseLayers?: DocumentData['layers']; baseSize?: { w: number; h: number }; placement?: { x: number; y: number } }
+      const src = g.documentId ? p.getDoc(g.documentId) : null
+      const size = rq.baseSize ?? (src ? { w: src.width, h: src.height } : { w: 1024, h: 1024 })
+      const doc = p.createDoc(name ?? `${src?.name ?? 'Image'} (branch)`, size.w, size.h)
+      doc.layers = (rq.baseLayers ?? []).map((l) => ({ ...l, id: crypto.randomUUID() }))
+      const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || 'Result').slice(0, 40))
+      layer.generationId = g.id
+      if (rq.placement && g.mode !== 'new') { layer.x = rq.placement.x; layer.y = rq.placement.y }
+      if (doc.layers.length === 0) { doc.width = layer.width; doc.height = layer.height }
+      doc.layers.push(layer)
+      if (src) { doc.style = src.style; doc.styleLocked = src.styleLocked; doc.styleRef = src.styleRef; doc.styleVersion = src.styleVersion; doc.styleHistory = src.styleHistory; doc.dpi = src.dpi }
+      p.saveDoc(doc)
+      return doc
+    },
+    'doc:mergeDown': async ({ documentId, layerId }) => {
+      const p = requireProject()
+      const doc = p.getDoc(documentId)
+      const i = doc.layers.findIndex((l) => l.id === layerId)
+      if (i < 1) throw Object.assign(new Error('There is no layer below to merge into.'), { code: 'invalid_request' })
+      const pair = [doc.layers[i - 1], doc.layers[i]]
+      const png = await renderLayers(p, pair, { x: 0, y: 0, w: doc.width, h: doc.height })
+      const rel = await p.saveFile('images', `merged-${pair[1].id.slice(0, 8)}.png`, png)
+      const merged = await p.layerFromFile(rel, pair[0].name)
+      doc.layers.splice(i - 1, 2, merged)
+      p.saveDoc(doc)
+      return doc
+    },
+    'doc:flatten': async ({ documentId }) => {
+      const p = requireProject()
+      const doc = p.getDoc(documentId)
+      if (doc.layers.length < 2) return doc
+      const png = await renderLayers(p, doc.layers, { x: 0, y: 0, w: doc.width, h: doc.height })
+      const rel = await p.saveFile('images', `flattened-${doc.id.slice(0, 8)}.png`, png)
+      doc.layers = [await p.layerFromFile(rel, 'Flattened')]
+      p.saveDoc(doc)
+      return doc
+    },
+    'doc:delete': ({ id }) => {
+      requireProject().deleteDoc(id)
+    },
+    'doc:rename': ({ id, name }) => {
+      const p = requireProject()
+      const d = p.getDoc(id)
+      d.name = name
+      p.saveDoc(d)
+    },
+    'file:read': async ({ rel }) => {
+      const p = requireProject()
+      const abs = resolve(p.folder, rel)
+      if (!abs.startsWith(p.folder + sep)) throw new Error('Outside the project.')
+      const b = await fs.readFile(abs)
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+    },
+    'layer:replacePixels': async ({ data, name }) => {
+      const p = requireProject()
+      return { file: await p.saveFile('images', `${safeName(name)}.png`, Buffer.from(data)) }
+    },
     'gen:favourite': ({ id, value }) => {
       const p = requireProject()
       const g = p.getGen(id)

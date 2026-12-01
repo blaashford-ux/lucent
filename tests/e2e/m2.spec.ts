@@ -43,7 +43,7 @@ test('M2: inpaint keeps every pixel outside the feathered selection byte-identic
   // crop = selection + 12px feather, then 35% padding each side
   expect(g.request.placement).toEqual({ x: 274, y: 209, w: 552, h: 382 })
 
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.locator('.layer')).toHaveCount(2)
   // selection survives the accept
   await expect(sel(page)).toHaveText('Selection 300 × 200')
@@ -78,7 +78,7 @@ test('M2: style text is inserted word for word and a new image keeps its locked 
   await page.locator('#f-style').fill(style)
   await page.locator('#f-subject').fill('a rider')
   await page.locator('#generate').click()
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.locator('#f-style')).toHaveAttribute('readonly', '')
 
   await page.getByRole('button', { name: 'Inpaint', exact: true }).click()
@@ -204,7 +204,7 @@ test('M2: markup mode sends markup instead of a mask', async () => {
   const g = (await gens(page))[0]
   expect(g.request.sent).toMatchObject({ markup: true, mask: false })
   expect(g.prompt).toContain('Follow the markup annotations')
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.locator('.layer')).toHaveCount(2)
   // undo removes the accepted layer, not the generation record
   await page.keyboard.press('Control+z')

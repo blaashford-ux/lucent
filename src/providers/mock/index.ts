@@ -108,6 +108,12 @@ export class MockProvider implements ImageProvider {
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${tint}" fill-opacity="0.55"/></svg>`
     )
     let tinted = await sharp(base).composite([{ input: overlay, blend: 'over' }]).png().toBuffer()
+    // [[shift]] simulates a model that nudges the picture 7px right and 5px up
+    if (req.prompt.includes('[[shift]]')) {
+      // sharp applies extract before extend inside one pipeline, so do it in two steps
+      const grown = await sharp(tinted).extend({ top: 0, bottom: 5, left: 7, right: 0, extendWith: 'mirror' }).png().toBuffer()
+      tinted = await sharp(grown).extract({ left: 0, top: 5, width: w, height: h }).png().toBuffer()
+    }
     if (req.mask) {
       // The mask is loose guidance: real models drift a little outside it. Simulate that.
       const m = await sharp(req.mask).resize(w, h, { fit: 'fill' }).ensureAlpha().extractChannel(3).negate().blur(Math.max(2, w / 80)).toBuffer()

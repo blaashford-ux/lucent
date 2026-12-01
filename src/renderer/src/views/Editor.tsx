@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import { CanvasView, useImg } from '../components/CanvasView'
+import { CanvasView } from '../components/CanvasView'
+import { CompareView } from '../components/Compare'
+import { restore } from '../engine/restore'
+import { useImg } from '../engine/images'
 import { SizeFields } from '../components/SizeFields'
 import { Btn, NumberField, Splitter, useNow } from '../components/ui'
 import { selection, useSelectionVersion } from '../engine/selection'
@@ -42,7 +45,7 @@ function ToolStrip() {
     <div className="tools" style={{ width }} aria-label="Tools">
       {TOOLS.map((x) => (
         <Btn key={x.id} on={tool === x.id} title={x.label} shortcut={x.shortcut} onClick={() => pick(x.id)}
-          disabledReason={x.id === 'restore' ? 'The restore brush is not available yet.' : x.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
+          disabledReason={x.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
           {x.label}
         </Btn>
       ))}
@@ -116,19 +119,23 @@ function Thumb({ rel }: { rel?: string }) {
 }
 
 function HistoryStrip() {
-  const { jobs, doc } = useApp()
+  const { jobs, doc, reopenResult, setCompare, setView } = useApp()
   const list = Object.values(jobs).filter((j) => j.documentId === doc?.id).sort((a, b) => a.createdAt - b.createdAt)
   const h = useApp((s) => s.appState?.panels.history ?? 96)
+  const versions = list.filter((j) => j.status === 'done' && j.files.length).length
   return (
     <div className="histbar" style={{ minHeight: h }} data-testid="history-strip">
       {list.length === 0 && <span className="muted" style={{ alignSelf: 'center' }}>Every generation for this image appears here, kept even if you discard it.</span>}
       {list.map((j, i) => (
-        <div key={j.id} className={`thumb${j.accepted ? ' sel' : ''}`} title={j.prompt || 'No prompt yet'}>
+        <button type="button" key={j.id} className={`thumb${j.accepted ? ' sel' : ''}`} data-gen={j.id}
+          title={`${j.prompt || 'No prompt yet'}\n${j.accepted ? 'Click to open it in History.' : j.status === 'done' ? 'Click to reopen this result.' : ''}`}
+          onClick={() => { if (j.accepted || j.status !== 'done') { useApp.setState({ focusGen: j.id }); setView('history') } else reopenResult(j.id) }}>
           <Thumb rel={j.files[0]} />
           <span>v{i + 1} {j.mode}</span>
           <span className="muted">{j.status === 'done' ? (j.accepted ? 'accepted' : j.discarded ? 'discarded' : 'ready') : j.status}</span>
-        </div>
+        </button>
       ))}
+      <Btn style={{ marginLeft: 'auto', alignSelf: 'center' }} disabledReason={versions || doc?.layers.length ? undefined : 'There is nothing to compare yet.'} title="Compare two versions" onClick={() => setCompare({ open: true, a: 'original', b: 'current' })}>Compare</Btn>
     </div>
   )
 }
@@ -164,7 +171,7 @@ function LayersPanel() {
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <Btn small disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc(sel.visible ? 'Hide layer' : 'Show layer', (d) => { const l = d.layers.find((x) => x.id === sel.id)!; l.visible = !l.visible })}>{sel && !sel.visible ? 'Show' : 'Hide'}</Btn>
         <Btn small disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc('Duplicate layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); d.layers.splice(i + 1, 0, { ...d.layers[i], id: crypto.randomUUID(), name: `${d.layers[i].name} copy` }) })}>Copy</Btn>
-        <Btn small disabledReason="Merging layers is not available yet." onClick={() => undefined}>Merge</Btn>
+        <Btn small disabledReason={sel ? (doc!.layers.indexOf(sel) > 0 ? undefined : 'There is no layer below to merge into.') : 'Select a layer first.'} title="Merge into the layer below" onClick={() => void useApp.getState().mergeDown()}>Merge</Btn>
         <Btn small className="danger" disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc('Delete layer', (d) => { d.layers = d.layers.filter((x) => x.id !== sel.id) })}>Delete</Btn>
         <Btn small disabledReason={sel && doc!.layers.indexOf(sel) < doc!.layers.length - 1 ? undefined : 'Already on top.'} onClick={() => sel && mutateDoc('Raise layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i + 1, 0, l) })}>Up</Btn>
         <Btn small disabledReason={sel && doc!.layers.indexOf(sel) > 0 ? undefined : 'Already at the bottom.'} onClick={() => sel && mutateDoc('Lower layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i - 1, 0, l) })}>Down</Btn>
@@ -244,8 +251,8 @@ function PromptPanel() {
   const est = s.estimate()
   useSelectionVersion()
   const blocker = form.mode === 'inpaint' || form.mode === 'markup' ? s.inpaintBlocker() : ''
-  const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : undefined
-  const modeReason = (m: string) => (m === 'new' ? undefined : m === 'inpaint' ? (doc?.layers.length ? undefined : 'Inpaint needs an image on the canvas. Open one or generate one first.') : 'This mode is not available yet.')
+  const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : form.mode === 'edit' && !form.fields.subject.trim() && !form.fields.background.trim() ? 'Describe the change in Subject or Background first.' : undefined
+  const modeReason = (m: string) => (m === 'new' ? undefined : m === 'outpaint' ? 'Outpaint is not available yet.' : doc?.layers.length ? undefined : `${m === 'edit' ? 'Edit' : 'Inpaint'} needs an image on the canvas. Open one or generate one first.`)
   return (
     <aside className="panel right" style={{ width }} aria-label="Prompt">
       <Splitter panel="right" min={260} max={520} />
@@ -254,6 +261,7 @@ function PromptPanel() {
           <Btn key={m.id} on={form.mode === m.id || (m.id === 'inpaint' && form.mode === 'markup')} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => { setForm({ mode: m.id }); if (m.id === 'inpaint' && useTools.getState().tool === 'markup') useTools.getState().setTool('brush') }}>{m.label}</Btn>
         ))}
       </div>
+      {form.mode === 'edit' && !result && <div className="muted" role="status" style={{ fontSize: 12 }} data-testid="edit-hint">Describe the change in plain words. The whole image is sent, and the result is aligned to the original. Use the Keep chips to protect things.</div>}
       {(form.mode === 'inpaint' || form.mode === 'markup') && blocker && !result && (
         <div className="muted" data-testid="inpaint-hint" role="status" style={{ fontSize: 12 }}>{blocker}</div>
       )}
@@ -290,6 +298,12 @@ function PromptPanel() {
           <Btn key={p} style={{ flex: 1 }} on={form.preset === p} onClick={() => setPreset(p)}>{p[0].toUpperCase() + p.slice(1)}</Btn>
         ))}
       </div>
+      <div className="row" title="Several variants are generated together and compared side by side">
+        <span className="lab">Variants</span>
+        <Btn small ariaLabel="Fewer variants" disabledReason={form.params.n <= 1 ? 'At least one variant.' : undefined} onClick={() => s.setParams({ n: form.params.n - 1 })}>−</Btn>
+        <span data-testid="variants" style={{ minWidth: 18, textAlign: 'center' }}>{form.params.n}</span>
+        <Btn small ariaLabel="More variants" disabledReason={form.params.n >= 4 ? 'Use Advanced settings for more than 4.' : undefined} onClick={() => s.setParams({ n: form.params.n + 1 })}>+</Btn>
+      </div>
       <Btn onClick={() => s.openDialog('advanced')}>Advanced settings</Btn>
       <div className="col sticky-foot">
         <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
@@ -309,6 +323,7 @@ export function Editor() {
         <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
           <div style={{ flex: 1, display: 'flex', position: 'relative', minWidth: 0 }}>
             <CanvasView />
+            <CompareView />
             <JobsBar />
             <ResultBar />
           </div>

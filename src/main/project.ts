@@ -51,6 +51,21 @@ export class Project {
     return doc
   }
 
+  deleteDoc(id: string) {
+    this.db.prepare('DELETE FROM document WHERE id = ?').run(id)
+  }
+  deleteGen(id: string) {
+    this.db.prepare('DELETE FROM generation WHERE id = ?').run(id)
+  }
+  /** Every file path any document layer uses, so history deletes never break an image. */
+  filesInUse(): Set<string> {
+    const used = new Set<string>()
+    for (const r of this.db.prepare('SELECT json FROM document').all() as { json: string }[]) {
+      for (const l of (JSON.parse(r.json) as DocumentData).layers) used.add(l.file)
+    }
+    return used
+  }
+
   // ---- kv
   getKv(key: string): string | null {
     const r = this.db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined

@@ -47,7 +47,7 @@ test('M1: key storage, exact sizes, style text, cost ledger (stub API)', async (
   await page.locator('#f-style').fill('Gritty painterly, muted earth tones.')
   await generate(page, 'a mountain pass')
   await expect(page.getByTestId('result-bar')).toBeVisible()
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.getByTestId('image-size')).toHaveText('1920 × 1080')
 
   const gen = stub.requests.find((r) => r.url === '/v1/images/generations')!
@@ -178,15 +178,15 @@ test('M1: missing file on accept, spend warning, advanced drawer, export, capabi
   const file = join(s.projects, 'Misc', gens[0].files[0])
   expect(existsSync(file)).toBe(true)
   rmSync(file)
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.getByTestId('error-toast')).toContainText('file this job needs is missing')
   await page.getByRole('button', { name: 'Dismiss' }).click()
-  await page.getByRole('button', { name: 'Discard' }).click()
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
 
   // regenerate, accept, export with options
   await page.locator('#generate').click()
   await page.getByRole('button', { name: 'Generate', exact: true }).last().click()
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.locator('.layer')).toHaveCount(1)
   await page.keyboard.press('Control+Shift+E')
   await expect(page.getByTestId('export-dialog')).toBeVisible()

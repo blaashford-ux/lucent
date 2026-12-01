@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Group, Image as KImage, Layer, Rect, Stage } from 'react-konva'
-import { fileUrl } from '../api'
+import type Konva from 'konva'
+import { loadImage, useImg } from '../engine/images'
+import { restore, useRestoreFrame } from '../engine/restore'
 import { useApp } from '../store'
 import { useTools } from '../tools'
 import { selection, useSelectionVersion } from '../engine/selection'
@@ -8,31 +10,6 @@ import { markup, useMarkupVersion } from '../engine/markup'
 import { preview } from '../engine/preview'
 import type { Combine } from '@core/mask'
 import { Empty } from './ui'
-
-const imageCache = new Map<string, HTMLImageElement>()
-
-export function loadImage(rel: string): Promise<HTMLImageElement> {
-  const hit = imageCache.get(rel)
-  if (hit) return Promise.resolve(hit)
-  return new Promise((resolve, reject) => {
-    const el = new window.Image()
-    el.crossOrigin = 'anonymous'
-    el.onload = () => { imageCache.set(rel, el); resolve(el) }
-    el.onerror = () => reject(new Error(`Could not load ${rel}`))
-    el.src = fileUrl(rel)
-  })
-}
-
-export function useImg(rel: string | undefined): HTMLImageElement | null {
-  const [img, setImg] = useState<HTMLImageElement | null>(rel ? (imageCache.get(rel) ?? null) : null)
-  useEffect(() => {
-    if (!rel) return setImg(null)
-    let alive = true
-    loadImage(rel).then((el) => alive && setImg(el), () => alive && setImg(null))
-    return () => { alive = false }
-  }, [rel])
-  return img
-}
 
 function checker(): HTMLCanvasElement {
   const c = document.createElement('canvas')
@@ -57,10 +34,14 @@ function useMoveOffset(id: string): [number, number] {
 }
 
 function LayerImage({ id, rel, opacity, w, h, x, y }: { id: string; rel: string; opacity: number; w: number; h: number; x: number; y: number }) {
-  const img = useImg(rel)
+  const loaded = useImg(rel)
+  const frame = useRestoreFrame(id)
   const [dx, dy] = useMoveOffset(id)
+  const ref = useRef<Konva.Image>(null)
+  useEffect(() => { ref.current?.getLayer()?.batchDraw() })
+  const img = frame ?? loaded
   if (!img) return null
-  return <KImage image={img} x={x + dx} y={y + dy} width={w} height={h} opacity={opacity} listening={false} />
+  return <KImage ref={ref} image={img} x={x + dx} y={y + dy} width={w} height={h} opacity={opacity} listening={false} />
 }
 
 /** Flattened visible layers at document resolution, for flood select. Cached per layer signature. */
@@ -84,7 +65,7 @@ async function flatPixels(): Promise<ImageData | null> {
   return data
 }
 
-const SELECT_TOOLS = ['brush', 'eraser', 'rect', 'lasso', 'polygon', 'fill']
+const SELECT_TOOLS = ['brush', 'eraser', 'rect', 'lasso', 'polygon', 'fill', 'restore']
 
 /** Selection and markup canvases are plain DOM canvases moved with CSS transforms, so painting only touches dirty pixels. */
 function OverlayHost() {
@@ -166,7 +147,7 @@ function CursorRing() {
       const { cursor } = preview.get()
       const t = useTools.getState()
       const s = useApp.getState()
-      const on = cursor && (t.tool === 'brush' || t.tool === 'eraser') && !s.result
+      const on = cursor && (t.tool === 'brush' || t.tool === 'eraser' || t.tool === 'restore') && !s.result
       el.style.display = on ? 'block' : 'none'
       if (!on || !cursor) return
       const d = t.brushSize * s.zoom
@@ -313,6 +294,12 @@ export function CanvasView() {
         if (px) selection.flood(px.data, p.x, p.y, t.tolerance, combineOf(e))
         break
       }
+      case 'restore': {
+        const why = restore.blocker()
+        if (why) { s.toast({ kind: 'info', text: why }); break }
+        if (restore.begin()) { drag.current = { kind: 'restore' }; restore.strokeTo(p.x, p.y) }
+        break
+      }
       case 'markup': {
         const kind = t.markupKind
         drag.current = { kind: 'markup', mk: kind }
@@ -348,6 +335,9 @@ export function CanvasView() {
     } else if (d.kind === 'markup') {
       const sh = preview.get().shape!
       preview.set({ shape: { ...sh, pts: sh.kind === 'pen' ? [...sh.pts, p] : [sh.pts[0], p] } })
+    } else if (d.kind === 'restore') {
+      const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[]
+      for (const ev of events.length ? events : [e.nativeEvent]) { const q = toDoc(ev); restore.strokeTo(q.x, q.y) }
     } else if (d.kind === 'move') {
       preview.set({ moveDelta: { id: d.id as string, dx: p.x - (d.sx as number), dy: p.y - (d.sy as number) } })
     }
@@ -359,7 +349,8 @@ export function CanvasView() {
     setPanning(false)
     if (!d) return
     const s = useApp.getState()
-    if (d.kind === 'paint') selection.endStroke('Paint selection')
+    if (d.kind === 'restore') void restore.end()
+    else if (d.kind === 'paint') selection.endStroke('Paint selection')
     else if (d.kind === 'rect') {
       const sh = preview.get().shape!
       const [a, b] = sh.pts
@@ -387,14 +378,14 @@ export function CanvasView() {
   const stage = useApp((s) => s.stage)
   const topLayerIdx = doc ? doc.layers.length - 1 : -1
   const showResult = !!result && !before && resultImg
-  const cursor = panning ? 'grabbing' : space ? 'grab' : (tool === 'brush' || tool === 'eraser') ? 'none' : SELECT_TOOLS.includes(tool) || tool === 'markup' ? 'crosshair' : 'default'
+  const cursor = panning ? 'grabbing' : space ? 'grab' : (tool === 'brush' || tool === 'eraser' || tool === 'restore') ? 'none' : SELECT_TOOLS.includes(tool) || tool === 'markup' ? 'crosshair' : 'default'
   return (
     <div className="stagewrap" ref={wrap} tabIndex={0} aria-label="Canvas" data-testid="canvas" style={{ cursor, touchAction: 'none' }}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onPointerLeave={() => preview.set({ cursor: null })} onDoubleClick={onDouble}>
       {doc && (dw > 0 || emptyDoc) && (
         <Stage width={stage.w} height={stage.h} listening={false}>
           <Layer imageSmoothingEnabled={zoom < 2} listening={false}>
-            <Group x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom}>
+            <Group x={pan.x} y={pan.y} scaleX={zoom} scaleY={zoom} clipX={0} clipY={0} clipWidth={dw} clipHeight={dh}>
               <Rect width={dw} height={dh} fillPatternImage={pattern as unknown as HTMLImageElement} fillPatternScale={{ x: 1 / zoom, y: 1 / zoom }} listening={false} />
               {doc.layers.map((l, i) => {
                 return l.visible && !(before && !result && i === topLayerIdx) ? (

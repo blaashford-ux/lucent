@@ -90,7 +90,8 @@ export const commands: Command[] = [
   { id: 'view.shortcuts', label: 'Keyboard shortcuts', menu: 'View', shortcut: 'F1', keys: ['f1'], run: () => S().openDialog('shortcuts') },
 
   { id: 'image.canvasSize', label: 'Canvas size…', menu: 'Image', enabled: later('Canvas size'), run: () => undefined },
-  { id: 'image.flatten', label: 'Flatten layers', menu: 'Image', enabled: later('Flatten'), run: () => undefined },
+  { id: 'image.flatten', label: 'Flatten layers', menu: 'Image', enabled: () => ((S().doc?.layers.length ?? 0) > 1 ? true : 'There is only one layer.'), run: () => S().flatten() },
+  { id: 'image.compare', label: 'Compare versions…', menu: 'Image', enabled: needDoc, run: () => S().setCompare({ open: true, a: 'original', b: 'current' }) },
 
   { id: 'help.shortcuts', label: 'Keyboard shortcuts', menu: 'Help', shortcut: 'F1', run: () => S().openDialog('shortcuts') },
   { id: 'help.about', label: 'About Lucent', menu: 'Help', run: () => S().openDialog('about') },
@@ -106,6 +107,7 @@ export const commands: Command[] = [
   { id: 'tool.move', label: 'Move', shortcut: 'V', keys: ['v'], run: () => useTools.getState().setTool('move') },
   { id: 'tool.rect', label: 'Rectangle select', shortcut: 'R', keys: ['r'], run: () => useTools.getState().setTool('rect') },
   { id: 'tool.lasso', label: 'Lasso select', shortcut: 'L', keys: ['l'], run: () => useTools.getState().setTool('lasso') },
+  { id: 'tool.restore', label: 'Restore brush', run: () => useTools.getState().setTool('restore') },
   { id: 'tool.fill', label: 'Fill select', shortcut: 'F', keys: ['f'], run: () => useTools.getState().setTool('fill') },
   { id: 'tool.sizeDown', label: 'Smaller brush', shortcut: '[', keys: ['['], run: () => useTools.getState().setBrushSize(useTools.getState().brushSize * 0.9 - 1) },
   { id: 'tool.sizeUp', label: 'Larger brush', shortcut: ']', keys: [']'], run: () => useTools.getState().setBrushSize(useTools.getState().brushSize * 1.1 + 1) }

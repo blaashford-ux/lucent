@@ -1,0 +1,103 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { EditMode } from '@core/types'
+import { api, fileUrl } from '../api'
+import { Btn, Empty } from '../components/ui'
+import { timeAgo, usd } from '../components/format'
+import { useImg } from '../engine/images'
+import { buildTree } from '@core/tree'
+import { useApp } from '../store'
+
+function Thumb({ rel }: { rel?: string }) {
+  const img = useImg(rel)
+  return img && rel ? <img src={fileUrl(rel)} alt="" style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 4, background: 'var(--bg-deep)' }} /> : <div style={{ width: 64, height: 48, borderRadius: 4, background: 'var(--bg-deep)' }} />
+}
+
+export function History() {
+  const { jobs, doc, branchFrom, restoreSettings, deleteGen, toggleFavourite, ask, setCompare, setView, focusGen } = useApp()
+  const [q, setQ] = useState('')
+  const [mode, setMode] = useState<'all' | EditMode>('all')
+  const [status, setStatus] = useState<'all' | 'accepted' | 'open' | 'discarded' | 'failed'>('all')
+  const [favOnly, setFavOnly] = useState(false)
+  const [scope, setScope] = useState<'image' | 'project'>('image')
+  const [picked, setPicked] = useState<string[]>([])
+
+  // The strip only holds recent jobs; the History view loads everything.
+  useEffect(() => {
+    void api.invoke('gen:list', { limit: 2000 }).then((all) =>
+      useApp.setState((s) => {
+        const merged = { ...s.jobs }
+        for (const g of all) merged[g.id] = { ...(merged[g.id] ?? { elapsedMs: 0, receivedAt: Date.now(), queuePosition: 0 }), ...g }
+        return { jobs: merged }
+      })
+    )
+  }, [])
+
+  const all = Object.values(jobs)
+  const tree = useMemo(() => buildTree(all.filter((j) => scope === 'project' || j.documentId === doc?.id)), [jobs, scope, doc?.id])
+  const rows = tree.filter(({ job: j }) => {
+    if (mode !== 'all' && j.mode !== mode) return false
+    if (favOnly && !j.favourite) return false
+    if (status === 'accepted' && !j.accepted) return false
+    if (status === 'open' && !(j.status === 'done' && !j.accepted && !j.discarded)) return false
+    if (status === 'discarded' && !j.discarded) return false
+    if (status === 'failed' && j.status !== 'failed' && j.status !== 'cancelled') return false
+    if (q && !`${j.prompt} ${j.fields.subject} ${j.fields.background} ${j.fields.style}`.toLowerCase().includes(q.toLowerCase())) return false
+    return true
+  })
+
+  const compareSel = () => {
+    const ids = picked.map((p) => `${p}:0`)
+    setCompare({ open: true, a: ids[0], b: ids[1] ?? 'current' })
+    setView('editor')
+  }
+
+  return (
+    <div className="center" style={{ padding: 16, gap: 10, overflow: 'hidden' }} data-testid="view-history">
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <h2 style={{ margin: 0, marginRight: 12 }}>History</h2>
+        <input aria-label="Search prompts" placeholder="Search prompts…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
+        <select aria-label="Filter by mode" value={mode} onChange={(e) => setMode(e.target.value as 'all')}>
+          <option value="all">All modes</option><option value="new">New</option><option value="inpaint">Inpaint</option><option value="markup">Markup</option><option value="edit">Edit</option><option value="outpaint">Outpaint</option>
+        </select>
+        <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as 'all')}>
+          <option value="all">Any status</option><option value="accepted">Accepted</option><option value="open">Not accepted yet</option><option value="discarded">Discarded</option><option value="failed">Failed</option>
+        </select>
+        <select aria-label="Scope" value={scope} onChange={(e) => setScope(e.target.value as 'image')}>
+          <option value="image">This image</option><option value="project">Whole project</option>
+        </select>
+        <label className="row"><input type="checkbox" checked={favOnly} onChange={(e) => setFavOnly(e.target.checked)} /> Favourites</label>
+        <span style={{ marginLeft: 'auto' }} />
+        <Btn disabledReason={picked.length === 0 ? 'Tick one or two results to compare.' : picked.length > 2 ? 'Tick at most two.' : scope === 'project' ? 'Compare works on the current image only.' : undefined} onClick={compareSel}>Compare ticked</Btn>
+      </div>
+      <div className="col" style={{ overflow: 'auto', flex: 1 }} data-testid="history-list">
+        {rows.length === 0 && (
+          <Empty title={all.length ? 'Nothing matches' : 'Nothing in History yet'}>
+            {all.length ? 'Try clearing the search or filters.' : 'Every generation, including discarded ones, appears here once you generate. Nothing paid for is deleted silently.'}
+          </Empty>
+        )}
+        {rows.map(({ job: j, depth, n }) => (
+          <div key={j.id} className="box row" data-testid="history-row" data-gen={j.id} style={{ padding: 8, marginLeft: depth * 22, gap: 10, borderColor: focusGen === j.id ? 'var(--accent)' : undefined }}>
+            <input type="checkbox" aria-label={`Select version ${n} to compare`} checked={picked.includes(j.id)} disabled={!j.files.length} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, j.id] : p.filter((x) => x !== j.id)))} />
+            <Thumb rel={j.files[0]} />
+            <div className="grow col" style={{ gap: 2 }}>
+              <div className="row" style={{ gap: 8 }}>
+                <strong>v{n}</strong><span>{j.mode}</span>
+                <span className="muted">{timeAgo(j.createdAt)}</span><span className="muted">{usd(j.costUsd)}</span>
+                <span className="muted">{j.status === 'done' ? (j.accepted ? 'accepted' : j.discarded ? 'discarded' : 'ready') : j.status}</span>
+                {j.files.length > 1 && <span className="muted">{j.files.length} variants</span>}
+              </div>
+              <div className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={j.prompt}>{j.fields.subject || j.fields.background || j.fields.style || '(no text)'}</div>
+              {j.error && <div className="err">{j.error.message}</div>}
+            </div>
+            <Btn small ariaLabel={j.favourite ? 'Remove favourite' : 'Favourite'} title="Favourite" onClick={() => void toggleFavourite(j.id)}>{j.favourite ? '★' : '☆'}</Btn>
+            <Btn small title="Put this prompt, selection and settings back on screen. Does not generate." onClick={() => void restoreSettings(j.id)}>Restore settings</Btn>
+            <Btn small disabledReason={j.files.length ? undefined : 'This item has no image to branch from.'} title="Open a copy of the image as it was with this result" onClick={() => void branchFrom(j.id, 0)}>Branch from here</Btn>
+            <Btn small className="danger" onClick={async () => {
+              if (await ask('Delete this history item?', 'Its files move to the Recycle Bin, so you can still restore them. Layers that use it block the delete.', { confirmLabel: 'Delete', danger: true })) await deleteGen(j.id)
+            }}>Delete</Btn>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

@@ -6,6 +6,8 @@ import { buildRequest } from '../core/request'
 import type { GenerationRecord, GenParams } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { renderDocument } from './exporter'
+import { estimateShift } from '../core/align'
+import { fitLegalSize } from '../core/size'
 import { appendLedger } from './ledger'
 import { getProvider } from './providers'
 import type { PipelineCtx } from './pipeline'
@@ -163,3 +165,64 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
 }
 
 export type { Rect }
+
+
+/**
+ * Prompt to edit: no mask. The whole image goes in, the described change comes back as a new full-size layer.
+ * The result is aligned to the original, because models sometimes shift the picture a few pixels.
+ */
+export async function runEdit(g: GenerationRecord, ctx: PipelineCtx): Promise<GenerationRecord> {
+  const req = g.request as unknown as InpaintRequest
+  const project = ctx.project
+  const doc = project.getDoc(g.documentId!)
+  const flat = await renderDocument(project, doc)
+  const fit = fitLegalSize(doc.width, doc.height)
+  const style = doc.styleLocked ? doc.style : g.fields.style
+  const styleRef = req.styleLock ? await ensureStyleRef(project, doc, flat) : null
+  const referenceLines = ['Image 1: base canvas. Apply the described change and keep everything else as it is.']
+  if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
+  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: doc.width, height: doc.height, referenceLines })
+  g.prompt = built.prompt
+  const image1 = await sharp(flat).resize(fit.request.w, fit.request.h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
+  const images: Buffer[] = [image1]
+  if (styleRef) images.push(await project.readFile(styleRef))
+  g.request = { ...g.request, fit, warnings: [], sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: false, markup: false } }
+  g.rawFiles = [await project.saveFile('raw', `${g.id}-input.png`, image1)]
+  ctx.save(g)
+
+  const pr: ProviderRequest = { ...req.params, kind: 'edit', prompt: built.prompt, size: fit.request, images }
+  const result = await getProvider().edit(pr, { signal: ctx.signal, onPartial: ctx.onPartial })
+  const raw: string[] = [...g.rawFiles]
+  for (let i = 0; i < result.images.length; i++) raw.push(await project.saveFile('raw', `${g.id}-${i + 1}.${pr.outputFormat === 'jpeg' ? 'jpg' : pr.outputFormat}`, result.images[i]))
+  raw.push(await project.saveFile('raw', `${g.id}.json`, Buffer.from(JSON.stringify(result.raw, null, 2))))
+  g.rawFiles = raw
+  g.usage = result.usage
+  g.costUsd = actualCost(getConfig(), pr.model, result.usage)
+  ctx.save(g)
+  await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: g.id, costUsd: g.costUsd }).catch(() => undefined)
+
+  // Align on a reduced copy, then crop the shifted result to the canvas.
+  const small = Math.min(1, 960 / Math.max(doc.width, doc.height))
+  const origSmall = await rgbaOf(sharp(flat).resize(Math.max(8, Math.round(doc.width * small)), Math.max(8, Math.round(doc.height * small))))
+  const files: string[] = []
+  const alignments: { dx: number; dy: number }[] = []
+  let place = { x: 0, y: 0 }
+  for (let i = 0; i < result.images.length; i++) {
+    const full = sharp(result.images[i]).resize(doc.width, doc.height, { fit: 'fill', kernel: 'lanczos3' })
+    const resSmall = await rgbaOf(sharp(result.images[i]).resize(origSmall.w, origSmall.h, { fit: 'fill' }))
+    const sh = estimateShift({ rgba: origSmall.data, w: origSmall.w, h: origSmall.h }, { rgba: resSmall.data, w: resSmall.w, h: resSmall.h }, 24)
+    const dx = Math.round(sh.dx / small), dy = Math.round(sh.dy / small)
+    alignments.push({ dx, dy })
+    let img = full
+    if (dx || dy) {
+      // result(x + dx, y + dy) matches original(x, y): draw the result at (-dx, -dy) and keep the part inside the canvas
+      const left = Math.max(0, dx), top = Math.max(0, dy)
+      img = sharp(await full.png().toBuffer()).extract({ left, top, width: doc.width - Math.abs(dx), height: doc.height - Math.abs(dy) })
+      place = { x: Math.max(0, -dx), y: Math.max(0, -dy) }
+    }
+    files.push(await project.saveFile('images', `${g.id}-${i + 1}.png`, await img.png().toBuffer()))
+  }
+  g.request = { ...g.request, alignments, placement: { x: place.x, y: place.y, w: doc.width, h: doc.height } }
+  g.files = files
+  return g
+}

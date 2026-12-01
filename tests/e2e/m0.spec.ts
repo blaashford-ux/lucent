@@ -31,7 +31,7 @@ test('M0: open an image, run a mock job, reopen the project intact', async () =>
   await expect(page.getByTestId('result-bar')).toBeVisible()
   await expect(page.getByTestId('result-count')).toHaveText('1 of 1')
   await shot(page, 'm0/editor-result-1280x720')
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.getByTestId('result-bar')).toBeHidden()
   await expect(page.locator('.layer')).toHaveCount(2)
 

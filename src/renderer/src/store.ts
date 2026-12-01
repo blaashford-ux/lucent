@@ -142,7 +142,18 @@ interface Store {
   ask: (title: string, body: string, opts?: { confirmLabel?: string; danger?: boolean }) => Promise<boolean>
   openDialog: (d: Store['dialog']) => void
   pushHistory: (e: HistoryEntry) => void
+  branchFrom: (genId: string, index?: number) => Promise<void>
+  restoreSettings: (genId: string) => Promise<void>
+  mergeDown: () => Promise<void>
+  flatten: () => Promise<void>
+  deleteGen: (genId: string) => Promise<void>
+  toggleFavourite: (genId: string) => Promise<void>
+  reopenResult: (genId: string) => void
+  compare: { open: boolean; a: string; b: string; mode: 'slider' | 'side' }
+  setCompare: (p: Partial<Store['compare']>) => void
+  focusGen: string | null
   inpaintBlocker: () => string
+  commitDocChange: (label: string, before: DocumentData, after: DocumentData) => void
   saveVersion: () => Promise<void>
   flush: () => Promise<void>
   refreshSpend: () => Promise<void>
@@ -355,8 +366,9 @@ export const useApp = create<Store>((set, get) => ({
       extra.colorMatch = form.colorMatch
       extra.styleLock = form.styleLock
     }
+    if (form.mode === 'edit') { extra.padding = form.padding / 100; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock }
     await api.invoke('gen:run', {
-      clientId: uid(), documentId: doc.id, mode: form.mode, fields: form.fields, params: form.params,
+      clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: form.params,
       width: form.mode === 'new' ? form.width : doc.width, height: form.mode === 'new' ? form.height : doc.height, keeps: form.keeps, ...extra
     })
   },
@@ -474,6 +486,82 @@ export const useApp = create<Store>((set, get) => ({
   ask: (title, body, opts) =>
     new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
   openDialog: (dialog) => set({ dialog }),
+  compare: { open: false, a: 'original', b: 'current', mode: 'slider' },
+  setCompare: (p) => set((s) => ({ compare: { ...s.compare, ...p } })),
+  focusGen: null,
+  reopenResult: (genId) => {
+    const g = get().jobs[genId]
+    if (g && g.status === 'done' && g.files.length && !g.accepted && g.documentId === get().doc?.id && !get().result) set({ result: { genId, index: 0 }, view: 'editor' })
+  },
+  branchFrom: async (genId, index = 0) => {
+    try {
+      const doc = await api.invoke('doc:branch', { genId, index })
+      set({ docs: await api.invoke('doc:list', undefined) })
+      await get().openDoc(doc.id)
+      set({ view: 'editor' })
+      get().toast({ kind: 'info', text: `Branched into “${doc.name}”. The original image is unchanged.` })
+    } catch (e) {
+      const info = errorInfo(e)
+      get().toast({ kind: 'error', text: info.message, error: info })
+    }
+  },
+  /** Put a history item's exact prompt, selection and settings back on screen (G7). Never generates. */
+  restoreSettings: async (genId) => {
+    const g = get().jobs[genId] ?? (await api.invoke('gen:get', { id: genId }))
+    if (!g) return
+    const r = g.request as { params?: GenParams; keeps?: string[]; padding?: number; styleLock?: boolean; colorMatch?: boolean; width?: number; height?: number; featherPx?: number; selectionFile?: string }
+    const mode = g.mode
+    get().setForm({
+      mode, fields: { ...g.fields }, ...(r.params ? { params: r.params } : {}), ...(r.keeps ? { keeps: r.keeps } : {}),
+      ...(r.padding !== undefined ? { padding: Math.round(r.padding * 100) } : {}), ...(r.styleLock !== undefined ? { styleLock: r.styleLock } : {}),
+      ...(r.colorMatch !== undefined ? { colorMatch: r.colorMatch } : {}), ...(mode === 'new' && r.width ? { width: r.width, height: r.height ?? get().form.height } : {})
+    })
+    if (r.featherPx !== undefined) useTools.getState().setFeather(r.featherPx)
+    if (r.selectionFile && get().doc) {
+      try { await selection.loadFromFile(r.selectionFile) } catch { get().toast({ kind: 'info', text: 'The saved selection file could not be read, so the selection was not restored.' }) }
+    }
+    set({ view: 'editor' })
+    get().toast({ kind: 'info', text: 'Prompt and settings restored. Nothing was generated.' })
+  },
+  mergeDown: async () => {
+    const { doc, selectedLayer } = get()
+    if (!doc || !selectedLayer) return
+    await get().flush()
+    const before = structuredClone(doc)
+    const after = await api.invoke('doc:mergeDown', { documentId: doc.id, layerId: selectedLayer })
+    get().commitDocChange('Merge down', before, after)
+  },
+  flatten: async () => {
+    const { doc } = get()
+    if (!doc) return
+    await get().flush()
+    const before = structuredClone(doc)
+    const after = await api.invoke('doc:flatten', { documentId: doc.id })
+    get().commitDocChange('Flatten', before, after)
+  },
+  commitDocChange: (label, before, after) => {
+    const entry: HistoryEntry = {
+      label,
+      undo: () => { set({ doc: structuredClone(before), dirtyUnsaved: true }); scheduleSave(get) },
+      redo: () => { set({ doc: structuredClone(after), dirtyUnsaved: true }); scheduleSave(get) }
+    }
+    set((s) => ({ doc: after, selectedLayer: after.layers.at(-1)?.id ?? null, undoStack: [...s.undoStack, entry].slice(-300), redoStack: [], dirtySinceVersion: true }))
+  },
+  deleteGen: async (genId) => {
+    try {
+      await api.invoke('gen:delete', { id: genId })
+      set((s) => { const jobs = { ...s.jobs }; delete jobs[genId]; return { jobs } })
+    } catch (e) {
+      const info = errorInfo(e)
+      get().toast({ kind: 'error', text: info.message, error: info })
+    }
+  },
+  toggleFavourite: async (genId) => {
+    const g = get().jobs[genId]
+    if (!g) return
+    await api.invoke('gen:favourite', { id: genId, value: !g.favourite })
+    set((s) => ({ jobs: { ...s.jobs, [genId]: { ...s.jobs[genId], favourite: !g.favourite } } }))
+  },
   pushHistory: (e) => set((s) => ({ undoStack: [...s.undoStack, e].slice(-300), redoStack: [], dirtySinceVersion: true })),
 
   saveVersion: async () => {
