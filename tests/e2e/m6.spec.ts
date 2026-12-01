@@ -163,6 +163,7 @@ test('M6: two characters hold identity and the locked style across five scenes, 
     if (i > 0) { await page.keyboard.press('Control+n'); await page.getByRole('button', { name: 'Create', exact: true }).click() }
     await nav(page, 'Scenes')
     await page.getByRole('button', { name: 'Use “Mountain pass” as the canvas' }).click()
+    if (i > 0) await expect.poll(() => store<string>(page, '(s) => s.form.fields.style')).toBe(STYLE) // the new canvas has finished loading and inherited the style text
     if (i === 0) {
       for (const n of ['Character A', 'Character B']) { await page.getByRole('button', { name: 'Add character' }).click(); await page.getByRole('button', { name: `Add ${n}` }).click() }
       await page.getByTestId('scene-member').first().getByRole('button').first().click()
@@ -174,6 +175,7 @@ test('M6: two characters hold identity and the locked style across five scenes, 
     await expect.poll(async () => (await gens(page)).filter((g) => g.status === 'done').length, { timeout: 60000 }).toBe((i + 1) * 2)
     await expect(page.locator('#generate-scene')).toBeEnabled({ timeout: 30000 })
     expect(await store<boolean>(page, '(s) => s.scene.running')).toBe(false)
+    expect(await store<string>(page, '(s) => s.doc.style')).toBe(STYLE) // locked exactly as typed, never doubled
   }
   const all = await gens(page)
   expect(all).toHaveLength(10)
