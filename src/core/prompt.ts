@@ -30,7 +30,8 @@ export function assemblePrompt(p: PromptInput): string {
   else if (p.isEdit) lines.push('Subject: Keep the current subject.')
   if (p.background.trim()) lines.push(`Background: ${p.background.trim()}`)
   else if (p.isEdit) lines.push('Background: Same as current.')
-  for (const k of p.keeps ?? []) {
+  // Keep lines only make sense when editing an existing image.
+  for (const k of p.isEdit ? (p.keeps ?? []) : []) {
     const line = KEEP_LINES[k.toLowerCase()]
     if (line) lines.push(line)
   }

@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { commands } from '../commands'
+import { commands, shortcutLabel } from '../commands'
 import { useApp } from '../store'
 import { Modal, Btn } from './ui'
 import { SizeFields } from './SizeFields'
+import { AdvancedDialog, ExportDialog, FirstRunDialog } from './MoreDialogs'
 
 export function PromptDialog() {
   const p = useApp((s) => s.prompt)
@@ -87,7 +88,7 @@ export function ShortcutsDialog() {
       <table className="sc">
         <tbody>
           {rows.map((c) => (
-            <tr key={c.id}><td>{c.label}</td><td><span className="kbd">{c.shortcut}</span></td></tr>
+            <tr key={c.id}><td>{c.label}</td><td><span className="kbd">{shortcutLabel(c)}</span></td></tr>
           ))}
           <tr><td>Pan</td><td><span className="kbd">Space + drag</span></td></tr>
           <tr><td>See image before last change</td><td><span className="kbd">\ (hold)</span></td></tr>
@@ -142,6 +143,9 @@ export function Dialogs() {
       {d === 'newImage' && <NewImageDialog />}
       {d === 'shortcuts' && <ShortcutsDialog />}
       {d === 'about' && <AboutDialog />}
+      {d === 'advanced' && <AdvancedDialog />}
+      {d === 'export' && <ExportDialog />}
+      <FirstRunDialog />
       <PromptDialog />
       <Toasts />
     </>

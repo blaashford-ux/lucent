@@ -18,11 +18,14 @@ describe('assemblePrompt', () => {
     expect(out).toContain('Same as current.')
   })
   it('adds keep chips and never-change list', () => {
-    const out = assemblePrompt({ style: '', subject: 'x', background: 'y', keeps: ['Face', 'lighting'], neverChange: ['scar'], noText: true })
+    const out = assemblePrompt({ style: '', subject: 'x', background: 'y', keeps: ['Face', 'lighting'], neverChange: ['scar'], noText: true, isEdit: true })
     expect(out).toContain('Keep the face unchanged.')
     expect(out).toContain('Keep the lighting unchanged.')
     expect(out).toContain('Do not change: scar.')
     expect(out).toContain('No text or watermarks.')
+  })
+  it('ignores keep chips on a new image', () => {
+    expect(assemblePrompt({ style: '', subject: 'x', background: '', keeps: ['Face'] })).toBe('Subject: x')
   })
 })
 

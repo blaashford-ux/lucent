@@ -251,7 +251,7 @@ function PromptPanel() {
           <Btn key={p} style={{ flex: 1 }} on={form.preset === p} onClick={() => setPreset(p)}>{p[0].toUpperCase() + p.slice(1)}</Btn>
         ))}
       </div>
-      <Btn disabledReason="Advanced settings are not available yet.">Advanced settings</Btn>
+      <Btn onClick={() => s.openDialog('advanced')}>Advanced settings</Btn>
       <div className="col sticky-foot">
         <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
         <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>Generate (Ctrl+Enter)</Btn>

@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
 import { estimateCost } from '@core/cost'
 import { fitLegalSize } from '@core/size'
 import type { ProjectOpenResult } from '@core/ipc'
-import { api } from './api'
+import { api, errorInfo } from './api'
 
 export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
 
@@ -94,7 +94,7 @@ interface Store {
   spendToday: number
   toasts: Toast[]
   prompt: Prompt | null
-  dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize'
+  dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize' | 'advanced' | 'export'
   recentPrompts: string[]
 
   init: () => Promise<void>
@@ -222,7 +222,7 @@ export const useApp = create<Store>((set, get) => ({
     try {
       await get().applyOpen(await api.invoke('project:open', { folder }))
     } catch (e) {
-      get().toast({ kind: 'error', text: `Could not open that project. ${(e as Error).message}` })
+      get().toast({ kind: 'error', text: 'Could not open that project.', error: errorInfo(e) })
     }
   },
   closeProject: async () => {
@@ -316,8 +316,13 @@ export const useApp = create<Store>((set, get) => ({
       return
     }
     const est = get().estimate()
-    if (est > config.confirmAbove) {
-      const ok = await get().ask('Send this request?', `Estimated cost is US$${est.toFixed(2)}, above your US$${config.confirmAbove.toFixed(2)} confirmation limit.`, { confirmLabel: 'Generate' })
+    const ledger = await api.invoke('ledger:summary', undefined)
+    const reasons: string[] = []
+    if (est > config.confirmAbove) reasons.push(`The estimated cost is US$${est.toFixed(2)}, above your US$${config.confirmAbove.toFixed(2)} confirmation limit.`)
+    if (est > config.spendLimitJob) reasons.push(`That is over your per-job limit of US$${config.spendLimitJob.toFixed(2)}.`)
+    if (ledger.today + est > config.spendLimitDay) reasons.push(`Today you have spent US$${ledger.today.toFixed(2)}; this would pass your daily limit of US$${config.spendLimitDay.toFixed(2)}.`)
+    if (reasons.length) {
+      const ok = await get().ask('Send this request?', reasons.join('\n'), { confirmLabel: 'Generate' })
       if (!ok) return
     }
     const text = form.fields.subject.trim()
@@ -362,7 +367,14 @@ export const useApp = create<Store>((set, get) => ({
   accept: async () => {
     const { result, doc } = get()
     if (!result || !doc) return
-    const r = await api.invoke('gen:accept', { id: result.genId, index: result.index, documentId: doc.id })
+    let r
+    try {
+      r = await api.invoke('gen:accept', { id: result.genId, index: result.index, documentId: doc.id })
+    } catch (e) {
+      const info = errorInfo(e)
+      get().toast({ kind: 'error', text: info.message, error: info })
+      return
+    }
     const before = structuredClone(doc)
     const after = r.doc
     const entry: HistoryEntry = {

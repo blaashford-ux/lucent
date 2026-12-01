@@ -3,7 +3,7 @@
 export type Quality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type Complexity = 'low' | 'medium' | 'high'
 export type BackgroundMode = 'auto' | 'opaque' | 'transparent'
-export type OutputFormat = 'png' | 'jpeg' | 'webp'
+export type OutputFormat = 'png' | 'jpeg' | 'webp' | 'gif' | 'svg'
 export type Moderation = 'auto' | 'low'
 export type PresetName = 'draft' | 'edit' | 'final'
 export type EditMode = 'new' | 'inpaint' | 'outpaint' | 'edit' | 'markup'
@@ -138,5 +138,7 @@ export interface AppState {
   sizePresets: { name: string; w: number; h: number }[]
   preset: PresetName
   overlayColor: string
+  /** Command id to key list, overriding the defaults. */
+  shortcuts: Record<string, string[]>
   firstRunDone: boolean
 }

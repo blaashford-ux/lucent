@@ -1,8 +1,9 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, safeStorage, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import { basename, extname } from 'node:path'
 import sharp from 'sharp'
 import { INVOKE_CHANNELS, type IpcMap } from '../core/ipc'
+import { toErrorInfo } from '../core/errors'
 import type { DocumentData } from '../core/types'
 import { JobQueue } from './jobs'
 import {
@@ -10,7 +11,11 @@ import {
   renameProject, requireProject, type Project
 } from './project'
 import { flushState, getConfig, getState, setConfig, setState } from './state'
-import { providerName } from './providers'
+import { providerName, providerKind, getProvider } from './providers'
+import { keyStore } from './secrets'
+import { readLedger, summarise } from './ledger'
+import { exportDocument } from './exporter'
+import { runCapabilityChecks } from './capabilities'
 import { isTest, userDataDir } from './paths'
 import { safeName } from './fsutil'
 
@@ -40,6 +45,44 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       app.quit()
     },
     'app:info': () => ({ version: app.getVersion(), provider: providerName(), userData: userDataDir(), testMode: isTest }),
+
+    'key:status': async () => ({ hasKey: !!(await keyStore().get()), encryptionAvailable: isTest ? true : safeStorage.isEncryptionAvailable() }),
+    'key:set': async ({ key }) => {
+      const k = key.trim()
+      if (!k) return { ok: false, stored: false, message: 'Paste your API key first.' }
+      if (providerKind() === 'mock') {
+        await keyStore().set(k)
+        return { ok: true, stored: true, message: 'Key saved. It was not checked because the mock provider is on.' }
+      }
+      // Free check first: GET /v1/models is not billed. The key never leaves the main process.
+      const prev = await keyStore().get()
+      await keyStore().set(k)
+      const check = await getProvider().checkKey!()
+      if (!check.ok && /rejected/i.test(check.message)) {
+        if (prev) await keyStore().set(prev)
+        else await keyStore().remove()
+        return { ok: false, stored: false, message: check.message }
+      }
+      return { ok: check.ok, stored: true, message: check.ok ? 'Key saved and checked.' : `Key saved. ${check.message}` }
+    },
+    'key:remove': async () => keyStore().remove(),
+    'key:check': async () => {
+      if (providerKind() === 'mock') return getProvider().checkKey!()
+      if (!(await keyStore().get())) return { ok: false, message: 'No API key is set.' }
+      return getProvider().checkKey!()
+    },
+    'dialog:folder': async ({ title }) => {
+      if (process.env.LUCENT_TEST_DIALOG_FOLDER) return process.env.LUCENT_TEST_DIALOG_FOLDER
+      const r = await dialog.showOpenDialog(getWindow()!, { title, properties: ['openDirectory', 'createDirectory'] })
+      return r.canceled ? null : r.filePaths[0]
+    },
+    'file:exists': async ({ path }) => fs.access(path).then(() => true, () => false),
+    'export:run': async (r) => {
+      const p = requireProject()
+      return { path: await exportDocument(p, p.getDoc(r.documentId), r) }
+    },
+    'ledger:summary': async () => summarise(await readLedger()),
+    'cap:run': ({ models, items }) => runCapabilityChecks(models, items),
 
     'project:recent': () => recentProjects(),
     'project:create': async ({ name }) => openResult(await createProject(name)),
@@ -145,6 +188,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const p = requireProject()
       const g = p.getGen(id)
       if (!g || !g.files[index]) throw Object.assign(new Error('Result file missing'), { code: 'ENOENT' })
+      await fs.access(p.abs(g.files[index])).catch(() => { throw Object.assign(new Error(`Missing file: ${g.files[index]}`), { code: 'ENOENT' }) })
       const doc: DocumentData = p.getDoc(documentId)
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || `Result`).slice(0, 40))
       layer.generationId = g.id
@@ -182,8 +226,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       try {
         return await (h[ch] as (a: unknown) => unknown)(arg)
       } catch (err) {
-        console.error(`[ipc ${ch}]`, (err as Error).message)
-        throw err
+        const info = toErrorInfo(err)
+        console.error(`[ipc ${ch}]`, info.code, (err as Error).message)
+        // Error codes do not survive Electron's IPC, so they travel inside the message.
+        throw new Error(`LUCENT_ERR:${JSON.stringify(info)}`)
       }
     })
   }

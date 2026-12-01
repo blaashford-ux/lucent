@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { commands, isEnabled, type MenuName } from '../commands'
+import { commands, isEnabled, shortcutLabel, type MenuName } from '../commands'
 import { useShallow } from 'zustand/react/shallow'
 import { useApp } from '../store'
 
@@ -8,7 +8,7 @@ const MENUS: MenuName[] = ['File', 'Edit', 'View', 'Image', 'Help']
 export function MenuBar() {
   const [open, setOpen] = useState<MenuName | null>(null)
   const ref = useRef<HTMLDivElement>(null)
-  useApp(useShallow((s) => [s.undoStack.length, s.redoStack.length, s.doc, s.project, s.result])) // re-evaluate enabled state
+  useApp(useShallow((s) => [s.undoStack.length, s.redoStack.length, s.doc, s.project, s.result, s.appState?.shortcuts])) // re-evaluate enabled state
   useEffect(() => {
     const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(null) }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }
@@ -41,7 +41,7 @@ export function MenuBar() {
                       onClick={() => { setOpen(null); void c.run() }}
                     >
                       <span>{c.label}</span>
-                      <span className="sc">{c.shortcut}</span>
+                      <span className="sc">{shortcutLabel(c)}</span>
                     </button>
                   </div>
                 )

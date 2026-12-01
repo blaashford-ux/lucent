@@ -19,6 +19,7 @@ export const DEFAULT_STATE: AppState = {
   ],
   preset: 'edit',
   overlayColor: '#7fb4ff',
+  shortcuts: {},
   firstRunDone: false
 }
 

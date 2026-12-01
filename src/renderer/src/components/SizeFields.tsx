@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { fitLegalSize, inchesToPixels, pixelsToInches } from '@core/size'
 import { Btn, NumberField } from './ui'
 import { useApp } from '../store'
@@ -13,6 +13,7 @@ export function SizeFields(p: {
   dpi?: number
   onDpi?: (n: number) => void
 }) {
+  const uid = useId()
   const presets = useApp((s) => s.appState?.sizePresets ?? [])
   const patch = useApp((s) => s.patchAppState)
   const [unit, setUnit] = useState<'px' | 'in'>('px')
@@ -30,18 +31,18 @@ export function SizeFields(p: {
   return (
     <div className="col" data-testid="size-fields">
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label className="lab" htmlFor="size-w">W</label>
+        <label className="lab" htmlFor={`${uid}-w`}>W</label>
         {unit === 'px' ? (
-          <NumberField id="size-w" label="Width in pixels" value={p.width} min={16} max={16384} step={16} onCommit={setW} />
+          <NumberField id={`${uid}-w`} label="Width in pixels" value={p.width} min={16} max={16384} step={16} onCommit={setW} />
         ) : (
-          <NumberField id="size-w" label="Width in tenths of an inch" value={Math.round(pixelsToInches(p.width, dpi) * 10)} min={1} max={1000} onCommit={(v) => setW(inchesToPixels(v / 10, dpi))} suffix="/10 in" />
+          <NumberField id={`${uid}-w`} label="Width in tenths of an inch" value={Math.round(pixelsToInches(p.width, dpi) * 10)} min={1} max={1000} onCommit={(v) => setW(inchesToPixels(v / 10, dpi))} suffix="/10 in" />
         )}
         <Btn title="Swap width and height" ariaLabel="Swap width and height" onClick={() => p.onChange(p.height, p.width)} small>⇄</Btn>
-        <label className="lab" htmlFor="size-h">H</label>
+        <label className="lab" htmlFor={`${uid}-h`}>H</label>
         {unit === 'px' ? (
-          <NumberField id="size-h" label="Height in pixels" value={p.height} min={16} max={16384} step={16} onCommit={setH} />
+          <NumberField id={`${uid}-h`} label="Height in pixels" value={p.height} min={16} max={16384} step={16} onCommit={setH} />
         ) : (
-          <NumberField id="size-h" label="Height in tenths of an inch" value={Math.round(pixelsToInches(p.height, dpi) * 10)} min={1} max={1000} onCommit={(v) => setH(inchesToPixels(v / 10, dpi))} suffix="/10 in" />
+          <NumberField id={`${uid}-h`} label="Height in tenths of an inch" value={Math.round(pixelsToInches(p.height, dpi) * 10)} min={1} max={1000} onCommit={(v) => setH(inchesToPixels(v / 10, dpi))} suffix="/10 in" />
         )}
       </div>
       <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -54,8 +55,8 @@ export function SizeFields(p: {
         </select>
         {unit === 'in' && p.onDpi && (
           <>
-            <label className="lab" htmlFor="size-dpi">DPI</label>
-            <NumberField id="size-dpi" label="DPI" value={dpi} min={72} max={1200} onCommit={p.onDpi} />
+            <label className="lab" htmlFor={`${uid}-dpi`}>DPI</label>
+            <NumberField id={`${uid}-dpi`} label="DPI" value={dpi} min={72} max={1200} onCommit={p.onDpi} />
           </>
         )}
       </div>

@@ -50,7 +50,7 @@ export const commands: Command[] = [
     }
   },
   { id: 'file.saveVersion', label: 'Save version', menu: 'File', shortcut: 'Ctrl+S', keys: ['ctrl+s'], enabled: needDoc, run: () => S().saveVersion() },
-  { id: 'file.export', label: 'Export…', menu: 'File', shortcut: 'Ctrl+Shift+E', keys: ['ctrl+shift+e'], enabled: later('Export'), run: () => undefined },
+  { id: 'file.export', label: 'Export…', menu: 'File', shortcut: 'Ctrl+Shift+E', keys: ['ctrl+shift+e'], enabled: () => (S().doc?.layers.length ? true : 'There is nothing to export yet.'), run: () => S().openDialog('export') },
   { id: 'file.saveSetup', label: 'Save setup…', menu: 'File', shortcut: 'Ctrl+Shift+S', keys: ['ctrl+shift+s'], separatorBefore: true, enabled: later('Saved setups'), run: () => undefined },
   { id: 'file.loadSetup', label: 'Load setup…', menu: 'File', shortcut: 'Ctrl+Shift+O', keys: ['ctrl+shift+o'], enabled: later('Saved setups'), run: () => undefined },
   { id: 'file.showInExplorer', label: 'Show project in Explorer', menu: 'File', separatorBefore: true, enabled: needProject, run: () => api.invoke('project:reveal', { folder: S().project!.folder }) },
@@ -105,6 +105,20 @@ export const commands: Command[] = [
   { id: 'tool.sizeUp', label: 'Larger brush', shortcut: ']', keys: [']'], run: () => useTools.getState().setBrushSize(useTools.getState().brushSize * 1.1 + 1) }
 ]
 
+export function keysFor(c: Command): string[] {
+  return S().appState?.shortcuts?.[c.id] ?? c.keys ?? []
+}
+
+export function formatKey(k: string): string {
+  return k.split('+').map((p) => (p === 'ctrl' ? 'Ctrl' : p === 'shift' ? 'Shift' : p === 'alt' ? 'Alt' : p.length === 1 ? p.toUpperCase() : p === 'arrowleft' ? 'Left' : p === 'arrowright' ? 'Right' : p === 'escape' ? 'Esc' : p[0].toUpperCase() + p.slice(1))).join('+')
+}
+
+/** Shortcut text to show: the user's override if any, else the built-in label. */
+export function shortcutLabel(c: Command): string {
+  const o = S().appState?.shortcuts?.[c.id]
+  return o ? (o.length ? o.map(formatKey).join(' or ') : '') : (c.shortcut ?? '')
+}
+
 export const byId = (id: string) => commands.find((c) => c.id === id)!
 
 export function isEnabled(c: Command): true | string {
@@ -131,7 +145,7 @@ export function handleKey(e: KeyboardEvent) {
   if (document.querySelector('.modalbg') && key !== 'escape' && !key.startsWith('ctrl')) return
   if (key === 'escape' && document.querySelector('.modalbg')) return
   for (const c of commands) {
-    if (!c.keys?.includes(key)) continue
+    if (!keysFor(c).includes(key)) continue
     if (key === 'tab' && typing) return
     if (key === 'tab' && document.activeElement && document.activeElement !== document.body && !document.activeElement.closest('.stagewrap')) return
     const en = isEnabled(c)

@@ -24,6 +24,8 @@ export interface ModelCaps {
 }
 
 export interface AppConfig {
+  /** 'mock' runs fully offline and is what automated tests use. */
+  provider: 'openai' | 'mock'
   models: ModelCaps[]
   spendLimitJob: number
   spendLimitDay: number
@@ -48,6 +50,7 @@ const caps = (id: string, label: string, priceIn: number): ModelCaps => ({
 })
 
 export const DEFAULT_CONFIG: AppConfig = {
+  provider: 'openai',
   // Input prices for 2.6 were not confirmed on an official page: editable, shown as estimates.
   models: [
     caps('gpt-image-2.6-sunburst', 'Sunburst (detail, precise edits)', 5),

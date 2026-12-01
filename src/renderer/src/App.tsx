@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useApp, type View } from './store'
 import { Editor } from './views/Editor'
 import { Placeholder } from './views/Placeholders'
+import { Settings } from './views/Settings'
 import { Welcome } from './views/Welcome'
 
 const NAV: { id: View; label: string }[] = [
@@ -28,6 +29,8 @@ export function App() {
   const busy = Object.values(jobs).some((j) => j.status === 'running' || j.status === 'queued')
   const title = windowTitle(project?.name, doc?.name, dirtySinceVersion, busy)
   useEffect(() => { document.title = title }, [title])
+  const overlay = useApp((s) => s.appState?.overlayColor)
+  useEffect(() => { if (overlay) document.documentElement.style.setProperty('--overlay', overlay) }, [overlay])
   useApp(useShallow((s) => [s.undoStack.length, s.redoStack.length, s.doc, s.project, s.result])) // re-evaluate enabled state
   if (!ready) return <div id="app" />
   const undo = byId('edit.undo'), redo = byId('edit.redo'), exp = byId('file.export')
@@ -38,7 +41,7 @@ export function App() {
         <Btn title="Undo" shortcut="Ctrl+Z" disabledReason={isEnabled(undo) === true ? undefined : String(isEnabled(undo))} onClick={() => void undo.run()} style={{ marginLeft: 16 }}>Undo</Btn>
         <Btn title="Redo" shortcut="Ctrl+Y" disabledReason={isEnabled(redo) === true ? undefined : String(isEnabled(redo))} onClick={() => void redo.run()}>Redo</Btn>
         <span className="title" data-testid="title">{project ? `${[project.name, doc?.name].filter(Boolean).join(' / ')}${dirtySinceVersion ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''}` : 'Lucent'}</span>
-        <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))}>Export</Btn>
+        <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))} onClick={() => void exp.run()}>Export</Btn>
       </div>
       {!project ? (
         <div className="body" style={{ overflow: 'auto' }}><Welcome /></div>
@@ -48,7 +51,7 @@ export function App() {
             {NAV.map((n) => <Btn key={n.id} on={view === n.id} onClick={() => setView(n.id)}>{n.label}</Btn>)}
             <Btn on={view === 'settings'} onClick={() => setView('settings')} style={{ marginTop: 'auto' }}>Settings</Btn>
           </nav>
-          {view === 'editor' ? <Editor /> : <Placeholder view={view} />}
+          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : <Placeholder view={view} />}
         </div>
       )}
       <Dialogs />

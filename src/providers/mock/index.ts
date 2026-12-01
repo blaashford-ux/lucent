@@ -52,7 +52,7 @@ export class MockProvider implements ImageProvider {
     if (prompt.includes('[[moderation]]'))
       throw new ProviderError('moderation_blocked', 'Blocked by moderation.', { retryable: false })
     if (prompt.includes('[[timeout]]'))
-      throw new ProviderError('timeout', 'Request timed out.', { mayHaveBeenBilled: true, retryable: false })
+      throw new ProviderError('timeout', 'Request timed out.', { mayHaveBeenBilled: true, retryable: true })
     if (prompt.includes('[[ratelimit]]')) throw new ProviderError('rate_limit', 'Rate limited.', { retryable: true })
     if (prompt.includes('[[badkey]]')) throw new ProviderError('bad_key', 'Invalid API key.', { status: 401 })
     if (prompt.includes('[[offline]]')) throw new ProviderError('offline', 'Network unreachable.', { retryable: true })

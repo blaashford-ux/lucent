@@ -30,6 +30,35 @@ export interface ProjectOpenResult {
   lastDocumentId: string | null
 }
 
+export interface ExportRequest {
+  documentId: string
+  folder: string
+  name: string
+  format: 'png' | 'jpeg' | 'webp'
+  quality: number
+  width: number
+  height: number
+  dpi: number
+  /** Fill colour for formats without transparency, or when transparency is turned off. */
+  background: string
+  keepTransparency: boolean
+}
+
+export interface LedgerSummary {
+  total: number
+  today: number
+  byDay: Record<string, number>
+  byProject: Record<string, number>
+}
+
+export interface CapabilityResult {
+  model: string
+  item: string
+  status: 'verified' | 'failed' | 'not verified'
+  note: string
+  costUsd: number
+}
+
 export interface AcceptResult {
   doc: DocumentData
 }
@@ -42,6 +71,16 @@ export interface IpcMap {
   'app:setConfig': [Partial<AppConfig>, AppConfig]
   'app:quit': [void, void]
   'app:info': [void, { version: string; provider: string; userData: string; testMode: boolean }]
+
+  'key:status': [void, { hasKey: boolean; encryptionAvailable: boolean }]
+  'key:set': [{ key: string }, { ok: boolean; stored: boolean; message: string }]
+  'key:remove': [void, void]
+  'key:check': [void, { ok: boolean; message: string }]
+  'dialog:folder': [{ title: string }, string | null]
+  'file:exists': [{ path: string }, boolean]
+  'export:run': [ExportRequest, { path: string }]
+  'ledger:summary': [void, LedgerSummary]
+  'cap:run': [{ models: string[]; items: string[] }, CapabilityResult[]]
 
   'project:recent': [void, RecentProject[]]
   'project:create': [{ name: string }, ProjectOpenResult]
@@ -87,6 +126,7 @@ export interface EventMap {
 
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'app:getState', 'app:setState', 'app:getConfig', 'app:setConfig', 'app:quit', 'app:info',
+  'key:status', 'key:set', 'key:remove', 'key:check', 'dialog:folder', 'file:exists', 'export:run', 'ledger:summary', 'cap:run',
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:saveVersion',
   'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',

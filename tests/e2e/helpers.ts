@@ -1,5 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import sharp from 'sharp'
@@ -24,10 +24,13 @@ export async function makeImage(file: string, w = 1200, h = 800): Promise<string
   return file
 }
 
-export async function launch(opts: { userData?: string; projects?: string; env?: Record<string, string>; size?: [number, number] } = {}): Promise<Session> {
+export async function launch(opts: { userData?: string; projects?: string; env?: Record<string, string>; size?: [number, number]; firstRun?: boolean; state?: Record<string, unknown> } = {}): Promise<Session> {
   const root = opts.userData ? '' : tempRoot()
   const userData = opts.userData ?? join(root, 'userdata')
   const projects = opts.projects ?? join(root, 'projects')
+  const statePath = join(userData, 'state.json')
+  mkdirSync(userData, { recursive: true })
+  if (!existsSync(statePath) && !opts.firstRun) writeFileSync(statePath, JSON.stringify({ firstRunDone: true, ...opts.state }))
   const env = { ...process.env } as Record<string, string>
   delete env.NODE_OPTIONS
   delete env.ELECTRON_RENDERER_URL
@@ -64,3 +67,12 @@ export async function menu(page: Page, top: string, item: string) {
 }
 
 export const shot = (page: Page, name: string) => page.screenshot({ path: `docs/screenshots/${name}.png` })
+
+/** Run an IPC call from the page, as the app itself would. */
+export const invoke = <T = unknown>(page: Page, channel: string, arg?: unknown) =>
+  page.evaluate(([c, a]) => (window as unknown as { lucent: { invoke: (c: string, a: unknown) => Promise<unknown> } }).lucent.invoke(c as string, a), [channel, arg]) as Promise<T>
+
+export async function generate(page: Page, subject: string) {
+  await page.locator('#f-subject').fill(subject)
+  await page.locator('#generate').click()
+}

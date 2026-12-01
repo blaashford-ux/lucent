@@ -1,9 +1,9 @@
 import sharp from 'sharp'
-import { assemblePrompt } from '../core/prompt'
-import { fitLegalSize } from '../core/size'
+import { buildRequest } from '../core/request'
 import { actualCost } from '../core/cost'
 import { getConfig } from './state'
 import { getProvider } from './providers'
+import { appendLedger } from './ledger'
 import type { Project } from './project'
 import type { GenerationRecord } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
@@ -27,15 +27,11 @@ export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Prom
   }
   const provider = getProvider()
   const doc = g.documentId ? ctx.project.getDoc(g.documentId) : null
-  const fit = fitLegalSize(req.width, req.height)
   const style = doc?.styleLocked ? doc.style : g.fields.style
-  const prompt = assemblePrompt({
-    style,
-    subject: g.fields.subject,
-    background: g.fields.background,
-    keeps: req.keeps,
-    isEdit: g.mode !== 'new'
+  const built = buildRequest({
+    fields: g.fields, keeps: req.keeps, style, isEdit: g.mode !== 'new', params: req.params as never, width: req.width, height: req.height
   })
+  const { fit, prompt } = built
   g.prompt = prompt
   const warnings: string[] = []
   if (fit.beyondLimits)
@@ -58,6 +54,7 @@ export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Prom
   g.usage = result.usage
   g.costUsd = actualCost(getConfig(), pr.model, result.usage)
   ctx.save(g)
+  await appendLedger({ ts: Date.now(), project: ctx.project.info.name, kind: 'generation', ref: g.id, costUsd: g.costUsd }).catch(() => undefined)
 
   // 2. Process to the exact target size.
   const files: string[] = []
