@@ -63,9 +63,36 @@ Add build, test and package commands to this file once they exist. Maintain
 
 ## Commands
 
-Not set up yet. M0 creates `package.json`; add install, dev, test, e2e, lint and
-package commands here when it does.
+```
+npm install
+npm run dev            # electron-vite dev server
+npm run build          # electron-vite build into out/
+npm run typecheck      # tsc --noEmit
+npm test               # unit tests (Vitest), pure core/ and main-side logic
+npm run test:e2e       # build, then Playwright on the real Electron app. On Linux wrap it: xvfb-run -a npm run test:e2e
+npm run package        # Windows NSIS installer into release/ (run this on Windows)
+npm run package:dir    # unpacked Linux app in release/linux-unpacked, for the packaged-app journeys
+```
+
+Packaged-app check: `npm run package:dir`, then `LUCENT_PACKAGED=1 xvfb-run -a npx playwright test journeys`.
+UX report: `xvfb-run -a npx playwright test --reporter=json > report.json`, then `node scripts/ux-check.mjs report.json`
+rewrites `docs/UX-CHECK.md` from the tagged tests (`[W1]` and so on in test titles). Nothing is marked pass unrun.
+
+Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LUCENT_USER_DATA`, `LUCENT_PROJECTS_DIR`,
+`LUCENT_OPENAI_BASE_URL` (a local stub), `LUCENT_MOCK_DELAY`, and `LUCENT_TEST_DIALOG_*` overrides for the system file dialogs.
+
+## Layout
+
+- `src/core/`: pure logic with unit tests: size fitting, masks, compositing, colour match, alignment, outpaint tiling,
+  prompt assembly, cost, setups (capture, apply, merge), the scene composer, errors.
+- `src/providers/`: `ImageProvider`, the OpenAI provider and the offline mock used by every automated test.
+- `src/main/`: job queue and pipelines (`pipeline.ts`, `inpaint.ts`, `outpaint.ts`), project store, shared library
+  (`library.ts`), secrets, export, IPC.
+- `src/renderer/`: React views, Konva canvas, Zustand store, selection and markup engines.
 
 ## Status
 
-Repo is set up and no code is written. Next: M0 (see `docs/PLAN.md`).
+M0 to M7 are built and tested against the mock provider. No real OpenAI call has been made: `docs/API-SPEND.md` is zero.
+Not verified (see `docs/UX-CHECK.md` and `docs/DECISIONS.md`): anything that needs a real key or a Windows machine, namely the
+capability table (all items "not verified"), the Windows installer, and the OpenAI request field names, which could not be checked
+against the live docs.
