@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { docToScreen, drag, invoke, launch, menu, newProject, noiseImage, rgba, setSize, shot, tempRoot } from './helpers'
 
-type Gen = { id: string; files: string[]; prompt: string; status: string; request: { sent: { images: number; mask: boolean; markup: boolean; prompt: string }; placement: { x: number; y: number; w: number; h: number } } }
+type Gen = { id: string; files: string[]; rawFiles: string[]; prompt: string; status: string; request: { sent: { images: number; mask: boolean; markup: boolean; prompt: string }; placement: { x: number; y: number; w: number; h: number } } }
 const gens = (page: import('@playwright/test').Page) => invoke<Gen[]>(page, 'gen:list', {})
 const sel = (page: import('@playwright/test').Page) => page.getByTestId('selection-size')
 /** Selection size read from the status bar. Dragging on a zoomed-out canvas is accurate to a couple of pixels. */
@@ -53,6 +53,22 @@ test('M2: inpaint keeps every pixel outside the feathered selection byte-identic
   expect(g.request.placement.w).toBe(gw + 2 * Math.ceil(gw * 0.35))
   expect(g.request.placement.h).toBe(gh + 2 * Math.ceil(gh * 0.35))
 
+  // the mask sent to the model: transparent over the selection, opaque around it, same size as the request image
+  {
+    const proj = join(root, 'p', 'Inpaint')
+    const maskFile = g.rawFiles.find((f) => f.endsWith('-mask.png'))!
+    const inputFile = g.rawFiles.find((f) => f.endsWith('-input.png'))!
+    const mk = await rgba(join(proj, maskFile)), inp = await rgba(join(proj, inputFile))
+    expect([mk.w, mk.h]).toEqual([inp.w, inp.h])
+    const a = (x: number, y: number) => mk.data[(y * mk.w + x) * 4 + 3]
+    expect(a(Math.floor(mk.w / 2), Math.floor(mk.h / 2))).toBe(0) // centre of the selection
+    expect(a(2, 2)).toBe(255) // context corner
+    let clear = 0
+    for (let i = 3; i < mk.data.length; i += 4) if (mk.data[i] === 0) clear++
+    const share = clear / (mk.w * mk.h)
+    expect(share).toBeGreaterThan(0.25) // selection is about 300x200 of a ~550x380 crop, roughly 29%
+    expect(share).toBeLessThan(0.45)
+  }
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await expect(page.locator('.layer')).toHaveCount(2)
   // selection survives the accept

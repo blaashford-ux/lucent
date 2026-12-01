@@ -5,10 +5,11 @@ import { restore } from '../engine/restore'
 import { useImg } from '../engine/images'
 import { SizeFields } from '../components/SizeFields'
 import { Btn, NumberField, Splitter, useNow } from '../components/ui'
+import { placeOriginal } from '@core/outpaint'
 import { selection, useSelectionVersion } from '../engine/selection'
 import { markup } from '../engine/markup'
 import { usd } from '../components/format'
-import { layersTopFirst, useApp, type JobView } from '../store'
+import { layersTopFirst, outpaintSummary, useApp, type JobView } from '../store'
 import { useTools, type Tool } from '../tools'
 import { fileUrl } from '../api'
 import type { PresetName } from '@core/types'
@@ -243,6 +244,50 @@ function Field(p: { label: string; id: string; value: string; onChange: (v: stri
   )
 }
 
+function OutpaintFields() {
+  const { doc, form, setForm } = useApp()
+  if (!doc) return null
+  const x = form.expand
+  const sum = outpaintSummary(doc, form)
+  const set = (p: Partial<typeof x>) => setForm({ expand: { ...x, ...p } })
+  const ratio = (r: number) => {
+    // smallest target with this ratio that still contains the image
+    let w = doc.width, h = Math.round(w / r)
+    if (h < doc.height) { h = doc.height; w = Math.round(h * r) }
+    set({ w, h, custom: undefined })
+  }
+  const anchorBtn = (label: string, on: boolean, fn: () => void) => <Btn key={label} small on={on} style={{ flex: 1 }} onClick={fn}>{label}</Btn>
+  return (
+    <div className="col" data-testid="outpaint-fields">
+      <div className="lab">Target size</div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <label className="lab" htmlFor="ex-w">W</label><NumberField id="ex-w" label="Target width" value={x.w} min={doc.width} max={16384} step={16} onCommit={(w) => set({ w })} />
+        <label className="lab" htmlFor="ex-h">H</label><NumberField id="ex-h" label="Target height" value={x.h} min={doc.height} max={16384} step={16} onCommit={(h) => set({ h })} />
+      </div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <select aria-label="Target ratio" value="" onChange={(e) => { if (e.target.value) ratio(Number(e.target.value)) }}>
+          <option value="">Ratio…</option><option value={16 / 9}>16:9</option><option value={4 / 3}>4:3</option><option value={3 / 2}>3:2</option><option value={1}>1:1</option><option value={9 / 16}>9:16</option><option value={21 / 9}>21:9</option>
+        </select>
+        <Btn small title="Use the current image size" onClick={() => set({ w: doc.width, h: doc.height, custom: undefined })}>Reset</Btn>
+      </div>
+      <div className="lab">Anchor original</div>
+      <div className="row">
+        {anchorBtn('Left', !x.custom && x.ax === 'left', () => set({ ax: 'left', custom: undefined }))}
+        {anchorBtn('Centre', !x.custom && x.ax === 'center', () => set({ ax: 'center', custom: undefined }))}
+        {anchorBtn('Right', !x.custom && x.ax === 'right', () => set({ ax: 'right', custom: undefined }))}
+      </div>
+      <div className="row">
+        {anchorBtn('Top', !x.custom && x.ay === 'top', () => set({ ay: 'top', custom: undefined }))}
+        {anchorBtn('Middle', !x.custom && x.ay === 'middle', () => set({ ay: 'middle', custom: undefined }))}
+        {anchorBtn('Bottom', !x.custom && x.ay === 'bottom', () => set({ ay: 'bottom', custom: undefined }))}
+        {anchorBtn('Custom', !!x.custom, () => set({ custom: x.custom ?? placeOriginal(doc.width, doc.height, x) }))}
+      </div>
+      {x.custom && <div className="muted" style={{ fontSize: 12 }}>Drag the original on the canvas with the Move tool to place it.</div>}
+      {sum && <div className="muted" data-testid="passes">{sum.text}</div>}
+    </div>
+  )
+}
+
 function PromptPanel() {
   const s = useApp()
   const { doc, form, setFields, setForm, setPreset, result } = s
@@ -250,19 +295,19 @@ function PromptPanel() {
   const locked = !!doc?.styleLocked
   const est = s.estimate()
   useSelectionVersion()
-  const blocker = form.mode === 'inpaint' || form.mode === 'markup' ? s.inpaintBlocker() : ''
+  const blocker = form.mode === 'inpaint' || form.mode === 'markup' || form.mode === 'outpaint' ? s.inpaintBlocker() : ''
   const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : form.mode === 'edit' && !form.fields.subject.trim() && !form.fields.background.trim() ? 'Describe the change in Subject or Background first.' : undefined
-  const modeReason = (m: string) => (m === 'new' ? undefined : m === 'outpaint' ? 'Outpaint is not available yet.' : doc?.layers.length ? undefined : `${m === 'edit' ? 'Edit' : 'Inpaint'} needs an image on the canvas. Open one or generate one first.`)
+  const modeReason = (m: string) => (m === 'new' ? undefined : doc?.layers.length ? undefined : `${m === 'edit' ? 'Edit' : m === 'outpaint' ? 'Outpaint' : 'Inpaint'} needs an image on the canvas. Open one or generate one first.`)
   return (
     <aside className="panel right" style={{ width }} aria-label="Prompt">
       <Splitter panel="right" min={260} max={520} />
       <div className="row">
         {MODES.map((m) => (
-          <Btn key={m.id} on={form.mode === m.id || (m.id === 'inpaint' && form.mode === 'markup')} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => { setForm({ mode: m.id }); if (m.id === 'inpaint' && useTools.getState().tool === 'markup') useTools.getState().setTool('brush') }}>{m.label}</Btn>
+          <Btn key={m.id} on={form.mode === m.id || (m.id === 'inpaint' && form.mode === 'markup')} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => { setForm({ mode: m.id, ...(m.id === 'outpaint' && doc && form.expand.w < doc.width ? { expand: { ...form.expand, w: Math.round(doc.width * 1.5 / 16) * 16, h: doc.height } } : {}) }); if (m.id === 'inpaint' && useTools.getState().tool === 'markup') useTools.getState().setTool('brush') }}>{m.label}</Btn>
         ))}
       </div>
       {form.mode === 'edit' && !result && <div className="muted" role="status" style={{ fontSize: 12 }} data-testid="edit-hint">Describe the change in plain words. The whole image is sent, and the result is aligned to the original. Use the Keep chips to protect things.</div>}
-      {(form.mode === 'inpaint' || form.mode === 'markup') && blocker && !result && (
+      {(form.mode === 'inpaint' || form.mode === 'markup' || form.mode === 'outpaint') && blocker && !result && (
         <div className="muted" data-testid="inpaint-hint" role="status" style={{ fontSize: 12 }}>{blocker}</div>
       )}
       <div className="row">
@@ -277,7 +322,7 @@ function PromptPanel() {
           s.mutateDoc('Unlock style', (d) => { d.styleLocked = false })
           setFields({ style: doc!.style })
         }}>Unlock</Btn>} />
-      <Field label="Subject" id="f-subject" value={form.fields.subject} height={80} onChange={(v) => setFields({ subject: v })} placeholder={doc?.layers.length ? 'Keep the current subject' : 'What is in the image'} />
+      <Field label={form.mode === 'outpaint' ? 'Subject (optional)' : 'Subject'} id="f-subject" value={form.fields.subject} height={80} onChange={(v) => setFields({ subject: v })} placeholder={form.mode === 'outpaint' ? 'Nothing new' : doc?.layers.length ? 'Keep the current subject' : 'What is in the image'} />
       <Field label="Background" id="f-bg" value={form.fields.background} height={48} onChange={(v) => setFields({ background: v })} placeholder={doc?.layers.length ? 'Same as current' : 'Let the model choose'} />
       {form.mode === 'new' && (
         <>
@@ -286,6 +331,7 @@ function PromptPanel() {
             onDpi={(d) => doc && s.mutateDoc('DPI', (x) => { x.dpi = d })} />
         </>
       )}
+      {form.mode === 'outpaint' && doc && <OutpaintFields />}
       <div className="lab">Keep unchanged</div>
       <div className="row" style={{ flexWrap: 'wrap' }}>
         {['Face', 'Pose', 'Lighting', 'Background', 'Text'].map((k) => (
@@ -307,7 +353,7 @@ function PromptPanel() {
       <Btn onClick={() => s.openDialog('advanced')}>Advanced settings</Btn>
       <div className="col sticky-foot">
         <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
-        <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>Generate (Ctrl+Enter)</Btn>
+        <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>{form.mode === 'outpaint' ? 'Expand' : 'Generate'} (Ctrl+Enter)</Btn>
       </div>
     </aside>
   )

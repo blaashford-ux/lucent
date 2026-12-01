@@ -192,6 +192,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const size = rq.baseSize ?? (src ? { w: src.width, h: src.height } : { w: 1024, h: 1024 })
       const doc = p.createDoc(name ?? `${src?.name ?? 'Image'} (branch)`, size.w, size.h)
       doc.layers = (rq.baseLayers ?? []).map((l) => ({ ...l, id: crypto.randomUUID() }))
+      const grown = (g.request as { expandResult?: { w: number; h: number; ox: number; oy: number } }).expandResult
+      if (g.mode === 'outpaint' && grown) {
+        for (const l of doc.layers) { l.x += grown.ox; l.y += grown.oy }
+        doc.width = grown.w
+        doc.height = grown.h
+      }
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || 'Result').slice(0, 40))
       layer.generationId = g.id
       if (rq.placement && g.mode !== 'new') { layer.x = rq.placement.x; layer.y = rq.placement.y }
@@ -265,7 +271,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       layer.generationId = g.id
       const place = (g.request as { placement?: { x: number; y: number } }).placement
       if (place) { layer.x = place.x; layer.y = place.y }
-      if (doc.layers.length === 0) {
+      const grown = (g.request as { expandResult?: { w: number; h: number; ox: number; oy: number } }).expandResult
+      if (g.mode === 'outpaint' && grown) {
+        // The canvas gets bigger: existing layers move to where the original sits, then the new area goes on top.
+        for (const l of doc.layers) { l.x += grown.ox; l.y += grown.oy }
+        doc.width = grown.w
+        doc.height = grown.h
+      } else if (doc.layers.length === 0) {
         doc.width = layer.width
         doc.height = layer.height
         // First render sets the style and locks it. A blank style makes the render itself the reference.

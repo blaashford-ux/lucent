@@ -7,6 +7,7 @@ import type { AppConfig } from '@core/config'
 import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
 import { estimateCost } from '@core/cost'
 import { fitLegalSize } from '@core/size'
+import { describePlan, placeOriginal, planOutpaint, windowFor, type Expand } from '@core/outpaint'
 import type { ProjectOpenResult, RunRequest } from '@core/ipc'
 import { selection } from './engine/selection'
 import { markup } from './engine/markup'
@@ -29,6 +30,10 @@ export interface FormState {
   colorMatch: boolean
   /** Context padding around a selection, percent. */
   padding: number
+  /** Outpaint target and anchor. */
+  expand: Expand
+  /** Outpaint: largest block of new pixels per pass. */
+  tile: number
 }
 
 export interface JobView extends GenerationRecord {
@@ -71,7 +76,9 @@ const DEFAULT_FORM: FormState = {
   ratioLock: false,
   styleLock: true,
   colorMatch: true,
-  padding: 35
+  padding: 35,
+  expand: { w: 0, h: 0, ax: 'center', ay: 'middle' },
+  tile: 1344
 }
 
 interface Store {
@@ -324,7 +331,16 @@ export const useApp = create<Store>((set, get) => ({
   setParams: (p) => get().setForm({ params: { ...get().form.params, ...p } }),
 
   estimate: () => {
-    const { form, config } = get()
+    const { form, config, doc } = get()
+    if (form.mode === 'outpaint' && doc && form.expand.w >= doc.width && form.expand.h >= doc.height) {
+      const plan = planOutpaint(doc.width, doc.height, form.expand, { maxFill: form.tile })
+      let sum = 0
+      for (const t of plan.tiles) {
+        const f = windowFor(t.fill, form.expand.w, form.expand.h).fit.request
+        sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, referenceCount: 2, promptChars: form.fields.subject.length + form.fields.background.length + form.fields.style.length })
+      }
+      return sum * form.params.n
+    }
     return estimateCost(config, {
       model: form.params.model, quality: form.params.quality, width: fitLegalSize(form.width, form.height).request.w,
       height: fitLegalSize(form.width, form.height).request.h, n: form.params.n, partialImages: form.params.partialImages,
@@ -366,10 +382,15 @@ export const useApp = create<Store>((set, get) => ({
       extra.colorMatch = form.colorMatch
       extra.styleLock = form.styleLock
     }
+    if (form.mode === 'outpaint') {
+      const why = get().inpaintBlocker()
+      if (why) { get().toast({ kind: 'info', text: why }); return }
+      extra.expand = form.expand; extra.tileFill = form.tile; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock
+    }
     if (form.mode === 'edit') { extra.padding = form.padding / 100; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock }
     await api.invoke('gen:run', {
       clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: form.params,
-      width: form.mode === 'new' ? form.width : doc.width, height: form.mode === 'new' ? form.height : doc.height, keeps: form.keeps, ...extra
+      width: form.mode === 'new' ? form.width : form.mode === 'outpaint' ? form.expand.w : doc.width, height: form.mode === 'new' ? form.height : form.mode === 'outpaint' ? form.expand.h : doc.height, keeps: form.keeps, ...extra
     })
   },
   /** Why an inpaint cannot run yet, in words that say what to do (S5). Empty string when it can. */
@@ -377,6 +398,12 @@ export const useApp = create<Store>((set, get) => ({
     const { form, doc } = get()
     if (!doc?.layers.length) return 'Open or generate an image first.'
     if (form.mode === 'inpaint' && selection.isEmpty()) return 'Select the area to change first: B brush, R rectangle, L lasso, F fill. Inpaint only edits inside the selection, never the whole image.'
+    if (form.mode === 'outpaint') {
+      const e = form.expand
+      if (e.w < doc.width || e.h < doc.height) return 'The target must be at least as large as the image. To make the canvas smaller use Image > Canvas size.'
+      if (e.w === doc.width && e.h === doc.height) return 'Enter a target larger than the image, and choose where the original sits.'
+      return ''
+    }
     if (form.mode === 'markup' && markup.isEmpty() && selection.isEmpty()) return 'Draw circles or arrows on the image first, or select an area. Markup edits follow what you draw.'
     return ''
   },
@@ -460,6 +487,8 @@ export const useApp = create<Store>((set, get) => ({
     const { doc, stage, result, jobs } = get()
     let w = doc?.width ?? 1024
     let h = doc?.height ?? 1024
+    const ov = outpaintView(get())
+    if (ov) { w = ov.w; h = ov.h }
     if (doc && doc.layers.length === 0 && result) {
       const g = jobs[result.genId]
       const t = (g?.request as { fit?: { target: { w: number; h: number } } } | undefined)?.fit?.target
@@ -606,4 +635,25 @@ function scheduleFormSave(get: () => Store) {
 
 export function layersTopFirst(layers: Layer[]) {
   return [...layers].reverse()
+}
+
+
+/** Canvas size and offset of the existing layers while previewing or showing an outpaint. */
+export function outpaintView(s: { doc: DocumentData | null; form: FormState; result: { genId: string; index: number } | null; jobs: Record<string, JobView> }): { w: number; h: number; ox: number; oy: number } | null {
+  const { doc, form, result, jobs } = s
+  if (!doc?.layers.length) return null
+  const g = result ? jobs[result.genId] : undefined
+  const er = (g?.request as { expandResult?: { w: number; h: number; ox: number; oy: number } } | undefined)?.expandResult
+  if (g?.mode === 'outpaint' && er) return er
+  if (form.mode !== 'outpaint' || result) return null
+  const e = form.expand
+  if (e.w < doc.width || e.h < doc.height || (e.w === doc.width && e.h === doc.height)) return null
+  const o = placeOriginal(doc.width, doc.height, e)
+  return { w: e.w, h: e.h, ox: o.x, oy: o.y }
+}
+
+export function outpaintSummary(doc: DocumentData | null, form: FormState) {
+  if (!doc) return null
+  const plan = planOutpaint(doc.width, doc.height, form.expand, { maxFill: form.tile })
+  return { plan, text: describePlan(plan) }
 }

@@ -89,7 +89,7 @@ export const commands: Command[] = [
   { id: 'view.resetLayout', label: 'Reset layout', menu: 'View', run: () => S().patchAppState({ panels: { layers: 180, right: 320, tools: 108, history: 96 }, collapsed: {} }) },
   { id: 'view.shortcuts', label: 'Keyboard shortcuts', menu: 'View', shortcut: 'F1', keys: ['f1'], run: () => S().openDialog('shortcuts') },
 
-  { id: 'image.canvasSize', label: 'Canvas size…', menu: 'Image', enabled: later('Canvas size'), run: () => undefined },
+  { id: 'image.canvasSize', label: 'Canvas size…', menu: 'Image', enabled: needDoc, run: () => S().openDialog('canvasSize') },
   { id: 'image.flatten', label: 'Flatten layers', menu: 'Image', enabled: () => ((S().doc?.layers.length ?? 0) > 1 ? true : 'There is only one layer.'), run: () => S().flatten() },
   { id: 'image.compare', label: 'Compare versions…', menu: 'Image', enabled: needDoc, run: () => S().setCompare({ open: true, a: 'original', b: 'current' }) },
 

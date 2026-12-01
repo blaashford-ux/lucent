@@ -3,7 +3,7 @@ import { commands, shortcutLabel } from '../commands'
 import { useApp } from '../store'
 import { Modal, Btn } from './ui'
 import { SizeFields } from './SizeFields'
-import { AdvancedDialog, ExportDialog, FirstRunDialog } from './MoreDialogs'
+import { AdvancedDialog, CanvasSizeDialog, ExportDialog, FirstRunDialog } from './MoreDialogs'
 
 export function PromptDialog() {
   const p = useApp((s) => s.prompt)
@@ -145,6 +145,7 @@ export function Dialogs() {
       {d === 'about' && <AboutDialog />}
       {d === 'advanced' && <AdvancedDialog />}
       {d === 'export' && <ExportDialog />}
+      {d === 'canvasSize' && <CanvasSizeDialog />}
       <FirstRunDialog />
       <PromptDialog />
       <Toasts />

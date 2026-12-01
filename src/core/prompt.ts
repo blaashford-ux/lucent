@@ -16,6 +16,8 @@ export interface PromptInput extends PromptFields {
   /** Subject/background fallback wording when fields are empty. */
   isEdit?: boolean
   noText?: boolean
+  /** Outpaint: with no subject or background the model continues the scene naturally. */
+  continuation?: boolean
 }
 
 /**
@@ -27,9 +29,10 @@ export function assemblePrompt(p: PromptInput): string {
   if (p.referenceLines?.length) lines.push(...p.referenceLines)
   if (p.style) lines.push(`Style: ${p.style}`)
   if (p.subject.trim()) lines.push(`Subject: ${p.subject.trim()}`)
-  else if (p.isEdit) lines.push('Subject: Keep the current subject.')
+  else if (p.isEdit && !p.continuation) lines.push('Subject: Keep the current subject.')
   if (p.background.trim()) lines.push(`Background: ${p.background.trim()}`)
-  else if (p.isEdit) lines.push('Background: Same as current.')
+  else if (p.isEdit && !p.continuation) lines.push('Background: Same as current.')
+  if (p.continuation && !p.subject.trim() && !p.background.trim()) lines.push('Continue the image naturally beyond its edges, keeping the same scene, lighting and style.')
   // Keep lines only make sense when editing an existing image.
   for (const k of p.isEdit ? (p.keeps ?? []) : []) {
     const line = KEEP_LINES[k.toLowerCase()]

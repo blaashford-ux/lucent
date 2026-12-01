@@ -108,7 +108,8 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
     }
     markupPng = await sharp(mk, { raw: { width: crop.w, height: crop.h, channels: 4 } }).resize(fit.request.w, fit.request.h, { fit: 'fill' }).png().toBuffer()
   } else {
-    const sized = await sharp(Buffer.from(selCrop), { raw: { width: crop.w, height: crop.h, channels: 1 } }).resize(fit.request.w, fit.request.h, { fit: 'fill' }).raw().toBuffer()
+    const sized = await sharp(Buffer.from(selCrop), { raw: { width: crop.w, height: crop.h, channels: 1 } }).resize(fit.request.w, fit.request.h, { fit: 'fill' }).extractChannel(0).raw().toBuffer()
+    if (sized.length !== fit.request.w * fit.request.h) throw new Error('Internal error: mask size mismatch.')
     const rgba = apiMaskRgba({ w: fit.request.w, h: fit.request.h, data: new Uint8Array(sized) })
     maskPng = await sharp(Buffer.from(rgba), { raw: { width: fit.request.w, height: fit.request.h, channels: 4 } }).png().toBuffer()
   }

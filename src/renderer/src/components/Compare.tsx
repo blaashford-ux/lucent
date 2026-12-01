@@ -21,13 +21,15 @@ export function buildVersions(doc: DocumentData, jobs: Record<string, JobView>):
   ]
   const gens = Object.values(jobs).filter((j) => j.documentId === doc.id && j.status === 'done' && j.files.length).sort((a, b) => a.createdAt - b.createdAt)
   gens.forEach((g, n) => {
-    const r = g.request as { baseLayers?: Layer[]; placement?: { x: number; y: number } }
+    const r = g.request as { baseLayers?: Layer[]; placement?: { x: number; y: number }; expandResult?: { w: number; h: number; ox: number; oy: number } }
+    const er = g.mode === 'outpaint' ? r.expandResult : undefined
+    const base = (r.baseLayers ?? []).map((l) => (er ? { ...l, x: l.x + er.ox, y: l.y + er.oy } : l))
     g.files.forEach((f, i) => {
       out.push({
         id: `${g.id}:${i}`,
         label: `v${n + 1} ${g.mode}${g.files.length > 1 ? ` · variant ${i + 1}` : ''}`,
-        size,
-        layers: [...(r.baseLayers ?? []), { id: `${g.id}-${i}`, name: 'result', file: f, visible: true, opacity: 1, x: g.mode === 'new' ? 0 : (r.placement?.x ?? 0), y: g.mode === 'new' ? 0 : (r.placement?.y ?? 0), width: 0, height: 0 }]
+        size: er ? { w: er.w, h: er.h } : size,
+        layers: [...base, { id: `${g.id}-${i}`, name: 'result', file: f, visible: true, opacity: 1, x: g.mode === 'new' ? 0 : (r.placement?.x ?? 0), y: g.mode === 'new' ? 0 : (r.placement?.y ?? 0), width: 0, height: 0 }]
       })
     })
   })

@@ -102,8 +102,54 @@ export class MockProvider implements ImageProvider {
   }
 
   /** Edit: returns the input image with a visible change in the masked area (or everywhere with no mask). */
+  /** Outpaint stand-in: transparent pixels in image 1 are unknown; fill them from the nearest known pixel. Known pixels come back unchanged. */
+  private async continueImage(base: Buffer, w: number, h: number): Promise<Buffer | null> {
+    const { data } = await sharp(base).raw().toBuffer({ resolveWithObject: true })
+    const px = new Uint8Array(data)
+    const n = w * h
+    const known = new Uint8Array(n)
+    let unknown = 0
+    for (let i = 0; i < n; i++) { known[i] = px[i * 4 + 3] === 0 ? 0 : 1; if (!known[i]) unknown++ }
+    if (!unknown || unknown === n) return null
+    // A good model continues a smooth picture smoothly. Stand in for one: fit a plane to the known
+    // pixels of each channel and extend it. Exact for linear gradients, and independent of which pass
+    // produced the neighbouring pixels, so tests probe Lucent's tiling and compositing, not the mock's fill.
+    const pts: number[] = []
+    const stride = Math.max(1, Math.floor(Math.sqrt((n - unknown) / 6000)))
+    for (let y = 0; y < h; y += stride) for (let x = 0; x < w; x += stride) if (known[y * w + x]) pts.push(x, y)
+    const feat = (x: number, y: number) => { const u = (x / w) * 2 - 1, v = (y / h) * 2 - 1; return [1, u, v] }
+    for (let c = 0; c < 3; c++) {
+      const A = Array.from({ length: 3 }, () => new Float64Array(4))
+      for (let k = 0; k < pts.length; k += 2) {
+        const f = feat(pts[k], pts[k + 1]), val = px[(pts[k + 1] * w + pts[k]) * 4 + c]
+        for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) A[i][j] += f[i] * f[j]; A[i][3] += f[i] * val }
+      }
+      for (let i = 0; i < 3; i++) A[i][i] += 1e-9 // keep the system solvable for degenerate (flat) data
+      for (let i = 0; i < 3; i++) { // gaussian elimination
+        let m = i
+        for (let r = i + 1; r < 3; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r
+        ;[A[i], A[m]] = [A[m], A[i]]
+        for (let r = i + 1; r < 3; r++) { const q = A[r][i] / A[i][i]; for (let j = i; j < 4; j++) A[r][j] -= q * A[i][j] }
+      }
+      const coef = new Float64Array(3)
+      for (let i = 2; i >= 0; i--) { let acc = A[i][3]; for (let j = i + 1; j < 3; j++) acc -= A[i][j] * coef[j]; coef[i] = acc / A[i][i] }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        if (known[i]) continue
+        const f = feat(x, y)
+        let val = 0
+        for (let j = 0; j < 3; j++) val += coef[j] * f[j]
+        px[i * 4 + c] = Math.max(0, Math.min(255, Math.round(val)))
+      }
+    }
+    for (let i = 0; i < n; i++) if (!known[i]) px[i * 4 + 3] = 255
+    return sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer()
+  }
+
   private async renderEdit(req: ProviderRequest, w: number, h: number, tint: string): Promise<Buffer> {
     const base = await sharp(req.images![0]).resize(w, h, { fit: 'fill' }).ensureAlpha().png().toBuffer()
+    const cont = await this.continueImage(base, w, h)
+    if (cont) return cont
     const overlay = Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${tint}" fill-opacity="0.55"/></svg>`
     )

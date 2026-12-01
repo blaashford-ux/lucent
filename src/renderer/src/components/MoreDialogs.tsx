@@ -50,6 +50,7 @@ export function AdvancedDialog() {
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 14 }}>
         <label className="col" style={{ gap: 2 }}><span className="lab">Context padding %</span><NumberField label="Context padding percent" value={form.padding} min={0} max={200} onCommit={(n) => useApp.getState().setForm({ padding: n })} /></label>
+        <label className="col" style={{ gap: 2 }} title="Largest block of new pixels per outpaint pass"><span className="lab">Outpaint tile</span><NumberField label="Outpaint tile size" value={form.tile} min={256} max={1344} step={64} onCommit={(n) => useApp.getState().setForm({ tile: n })} /></label>
         <label className="row" title="Send a reduced copy of the image as a style reference"><input type="checkbox" checked={form.styleLock} onChange={(e) => useApp.getState().setForm({ styleLock: e.target.checked })} /> Style reference</label>
         <label className="row" title="Match colours at the seam"><input type="checkbox" checked={form.colorMatch} onChange={(e) => useApp.getState().setForm({ colorMatch: e.target.checked })} /> Colour-match the seam</label>
       </div>
@@ -159,6 +160,41 @@ export function ExportDialog() {
         </div>
         {err && <div className="err" role="alert">{err}</div>}
       </div>
+    </Modal>
+  )
+}
+
+
+/** Resize the canvas without generating anything. Layers move with the anchor; the whole change is one undo step (L2). */
+export function CanvasSizeDialog() {
+  const close = () => useApp.getState().openDialog(null)
+  const doc = useApp((s) => s.doc)
+  const [w, setW] = useState(doc?.width ?? 1024)
+  const [h, setH] = useState(doc?.height ?? 1024)
+  const [ax, setAx] = useState<'left' | 'center' | 'right'>('center')
+  const [ay, setAy] = useState<'top' | 'middle' | 'bottom'>('middle')
+  if (!doc) return null
+  const apply = () => {
+    const x = ax === 'left' ? 0 : ax === 'right' ? w - doc.width : Math.floor((w - doc.width) / 2)
+    const y = ay === 'top' ? 0 : ay === 'bottom' ? h - doc.height : Math.floor((h - doc.height) / 2)
+    useApp.getState().mutateDoc('Canvas size', (d) => {
+      d.width = w
+      d.height = h
+      for (const l of d.layers) { l.x += x; l.y += y }
+    })
+    close()
+  }
+  const shrinks = w < doc.width || h < doc.height
+  return (
+    <Modal title="Canvas size" onClose={close} actions={<><Btn onClick={close}>Cancel</Btn><Btn className="primary" onClick={apply}>Resize canvas</Btn></>}>
+      <div className="row" data-testid="canvas-size">
+        <label className="lab" htmlFor="cs-w">W</label><NumberField id="cs-w" label="Canvas width" value={w} min={1} max={16384} onCommit={setW} />
+        <label className="lab" htmlFor="cs-h">H</label><NumberField id="cs-h" label="Canvas height" value={h} min={1} max={16384} onCommit={setH} />
+      </div>
+      <div className="lab">Anchor</div>
+      <div className="row">{(['left', 'center', 'right'] as const).map((a) => <Btn key={a} small on={ax === a} onClick={() => setAx(a)}>{a[0].toUpperCase() + a.slice(1)}</Btn>)}</div>
+      <div className="row">{(['top', 'middle', 'bottom'] as const).map((a) => <Btn key={a} small on={ay === a} onClick={() => setAy(a)}>{a[0].toUpperCase() + a.slice(1)}</Btn>)}</div>
+      <div className="muted">{shrinks ? 'Parts of the image outside the new canvas are hidden, not deleted. Undo brings them back.' : 'New area is transparent. Use Outpaint to fill it with generated content.'}</div>
     </Modal>
   )
 }

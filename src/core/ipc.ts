@@ -10,6 +10,7 @@ import type {
   RecentProject
 } from './types'
 import type { AppConfig } from './config'
+import type { Expand } from './outpaint'
 
 export interface RunRequest {
   /** Client-generated id; the same id is never queued twice (G3). */
@@ -26,6 +27,10 @@ export interface RunRequest {
   selection?: { w: number; h: number; data: ArrayBuffer }
   /** Markup: document-sized transparent PNG of annotations. */
   markup?: ArrayBuffer
+  /** Outpaint: target canvas size and where the original sits. */
+  expand?: Expand
+  /** Outpaint: largest block of new pixels per pass. */
+  tileFill?: number
   featherPx?: number
   /** Context padding around the selection, as a fraction. Default 0.35. */
   padding?: number

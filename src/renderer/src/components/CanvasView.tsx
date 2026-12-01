@@ -3,7 +3,9 @@ import { Group, Image as KImage, Layer, Rect, Stage } from 'react-konva'
 import type Konva from 'konva'
 import { loadImage, useImg } from '../engine/images'
 import { restore, useRestoreFrame } from '../engine/restore'
-import { useApp } from '../store'
+import { useShallow } from 'zustand/react/shallow'
+import { outpaintView, useApp } from '../store'
+import { placeOriginal } from '@core/outpaint'
 import { useTools } from '../tools'
 import { selection, useSelectionVersion } from '../engine/selection'
 import { markup, useMarkupVersion } from '../engine/markup'
@@ -104,6 +106,8 @@ function OverlayHost() {
 /** Vector overlays: selection bounds and shapes being drawn. Cheap, so SVG. */
 function ShapesSvg() {
   const { zoom, pan, doc } = useApp()
+  const ovA = useApp(useShallow((s) => { const v = outpaintView(s); return v && !s.result ? [v.w, v.h, v.ox, v.oy] : null }))
+  const docW = doc?.width ?? 0, docH = doc?.height ?? 0
   useSelectionVersion()
   const shape = useSyncExternalStore(preview.subscribe, () => preview.get().shape)
   const b = selection.bounds()
@@ -116,6 +120,12 @@ function ShapesSvg() {
   return (
     <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 3 }} data-testid="shapes">
       <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
+        {ovA && (
+          <>
+            <rect x={0} y={0} width={ovA[0]} height={ovA[1]} fill="rgba(127,180,255,.10)" stroke="#7fb4ff" strokeWidth={2 / zoom} strokeDasharray={dash} />
+            <rect x={ovA[2]} y={ovA[3]} width={docW} height={docH} fill="none" stroke="#fff" strokeWidth={stroke} strokeDasharray={dash} opacity={0.7} />
+          </>
+        )}
         {b && <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#fff" strokeWidth={stroke} strokeDasharray={dash} opacity={0.8} />}
         {shape?.kind === 'rect' && pts.length > 1 && (
           <rect x={Math.min(pts[0].x, pts[1].x)} y={Math.min(pts[0].y, pts[1].y)} width={Math.abs(pts[1].x - pts[0].x)} height={Math.abs(pts[1].y - pts[0].y)} fill="rgba(255,255,255,.08)" stroke="#fff" strokeWidth={stroke} strokeDasharray={dash} />
@@ -170,6 +180,8 @@ export function CanvasView() {
   const [panning, setPanning] = useState(false)
   const pattern = useMemo(checker, [])
   const tool = useTools((s) => s.tool)
+  const ovArr = useApp(useShallow((s) => { const v = outpaintView(s); return v ? [v.w, v.h, v.ox, v.oy] : null }))
+  const ov = ovArr ? { w: ovArr[0], h: ovArr[1], ox: ovArr[2], oy: ovArr[3] } : null
 
   useEffect(() => {
     const el = wrap.current!
@@ -180,7 +192,7 @@ export function CanvasView() {
   }, [setStage])
 
   // New or opened images fit the window (C3)
-  useEffect(() => { if (doc) fitView() }, [doc?.id, doc?.width, doc?.height, result?.genId, fitView])
+  useEffect(() => { if (doc) fitView() }, [doc?.id, doc?.width, doc?.height, result?.genId, ovArr?.[0], ovArr?.[1], fitView])
 
   // Attach selection and markup to the open image.
   useEffect(() => {
@@ -212,8 +224,8 @@ export function CanvasView() {
   const fitTarget = req?.fit?.target
   const place = req?.placement ?? { x: 0, y: 0 }
   const emptyDoc = !!doc && doc.layers.length === 0
-  const dw = emptyDoc && fitTarget ? fitTarget.w : (doc?.width ?? 0)
-  const dh = emptyDoc && fitTarget ? fitTarget.h : (doc?.height ?? 0)
+  const dw = ov ? ov.w : emptyDoc && fitTarget ? fitTarget.w : (doc?.width ?? 0)
+  const dh = ov ? ov.h : emptyDoc && fitTarget ? fitTarget.h : (doc?.height ?? 0)
 
   // ---- pointer input
   const toDoc = (e: { clientX: number; clientY: number }) => {
@@ -254,6 +266,11 @@ export function CanvasView() {
     wrap.current!.setPointerCapture(e.pointerId)
     switch (t.tool) {
       case 'move': {
+        if (s.form.mode === 'outpaint' && s.form.expand.custom && s.doc) {
+          const cur = placeOriginal(s.doc.width, s.doc.height, s.form.expand)
+          drag.current = { kind: 'expandMove', sx: p.x, sy: p.y, cx: cur.x, cy: cur.y }
+          break
+        }
         const id = s.selectedLayer
         if (id) { drag.current = { kind: 'move', id, sx: p.x, sy: p.y }; preview.set({ moveDelta: { id, dx: 0, dy: 0 } }) }
         break
@@ -335,6 +352,8 @@ export function CanvasView() {
     } else if (d.kind === 'markup') {
       const sh = preview.get().shape!
       preview.set({ shape: { ...sh, pts: sh.kind === 'pen' ? [...sh.pts, p] : [sh.pts[0], p] } })
+    } else if (d.kind === 'expandMove') {
+      s.setForm({ expand: { ...s.form.expand, custom: { x: (d.cx as number) + p.x - (d.sx as number), y: (d.cy as number) + p.y - (d.sy as number) } } })
     } else if (d.kind === 'restore') {
       const events = (e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) as PointerEvent[]
       for (const ev of events.length ? events : [e.nativeEvent]) { const q = toDoc(ev); restore.strokeTo(q.x, q.y) }
@@ -390,7 +409,7 @@ export function CanvasView() {
               <Rect width={dw} height={dh} fillPatternImage={pattern as unknown as HTMLImageElement} fillPatternScale={{ x: 1 / zoom, y: 1 / zoom }} listening={false} />
               {doc.layers.map((l, i) => {
                 return l.visible && !(before && !result && i === topLayerIdx) ? (
-                  <LayerImage key={l.id} id={l.id} rel={l.file} opacity={l.opacity} w={l.width} h={l.height} x={l.x} y={l.y} />
+                  <LayerImage key={l.id} id={l.id} rel={l.file} opacity={l.opacity} w={l.width} h={l.height} x={l.x + (ov?.ox ?? 0)} y={l.y + (ov?.oy ?? 0)} />
                 ) : null
               })}
               {showResult && resultImg && <KImage image={resultImg} x={place.x} y={place.y} width={resultImg.naturalWidth} height={resultImg.naturalHeight} listening={false} />}

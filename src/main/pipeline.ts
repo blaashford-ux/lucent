@@ -8,6 +8,7 @@ import type { Project } from './project'
 import type { GenerationRecord } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { runEdit, runInpaint } from './inpaint'
+import { runOutpaint } from './outpaint'
 
 export interface PipelineCtx {
   project: Project
@@ -21,6 +22,7 @@ export interface PipelineCtx {
 export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Promise<GenerationRecord> {
   if (g.mode === 'inpaint' || g.mode === 'markup') return runInpaint(g, ctx)
   if (g.mode === 'edit') return runEdit(g, ctx)
+  if (g.mode === 'outpaint') return runOutpaint(g, ctx)
   const req = g.request as unknown as {
     width: number
     height: number
