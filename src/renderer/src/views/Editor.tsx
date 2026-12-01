@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CanvasView } from '../components/CanvasView'
 import { CompareView } from '../components/Compare'
 import { restore } from '../engine/restore'
+import { SavedMenu } from '../components/SetupDialogs'
 import { useImg } from '../engine/images'
 import { SizeFields } from '../components/SizeFields'
 import { Btn, NumberField, Splitter, useNow } from '../components/ui'
@@ -11,7 +12,7 @@ import { markup } from '../engine/markup'
 import { usd } from '../components/format'
 import { layersTopFirst, outpaintSummary, useApp, type JobView } from '../store'
 import { useTools, type Tool } from '../tools'
-import { fileUrl } from '../api'
+import { api, fileUrl, refUrl } from '../api'
 import type { PresetName } from '@core/types'
 
 const TOOLS: { id: Tool; label: string; cmd?: string; shortcut?: string }[] = [
@@ -229,18 +230,50 @@ const MODES: { id: 'inpaint' | 'outpaint' | 'edit' | 'new'; label: string }[] = 
   { id: 'new', label: 'New' }
 ]
 
-function Field(p: { label: string; id: string; value: string; onChange: (v: string) => void; readOnly?: boolean; height: number; placeholder?: string; extra?: React.ReactNode }) {
+function Field(p: { label: string; id: string; value: string; onChange: (v: string) => void; readOnly?: boolean; height: number; placeholder?: string; extra?: React.ReactNode; part: 'style' | 'subject' | 'background' }) {
   return (
     <>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <label htmlFor={p.id} className="lab">{p.label}</label>
         <div className="row" style={{ gap: 5 }}>
-          <Btn small ariaLabel={`Saved ${p.label.toLowerCase()} prompts`} disabledReason="Saved prompts are not available yet.">Saved</Btn>
+          <SavedMenu part={p.part} text={p.value} locked={p.readOnly} />
           {p.extra}
         </div>
       </div>
       <textarea id={p.id} readOnly={p.readOnly} value={p.value} placeholder={p.placeholder} spellCheck style={{ height: p.height }} onChange={(e) => p.onChange(e.target.value)} />
     </>
+  )
+}
+
+function RefsField() {
+  const { form, setForm, toast } = useApp()
+  const total = form.refs.length + form.styleRefs.length
+  const add = async () => {
+    const paths = await api.invoke('lib:pick', { multiple: true })
+    const next = [...form.refs]
+    for (const path of paths) { const r = await api.invoke('ref:add', { name: path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, ''), path }); next.push(`p:${r.rel}`) }
+    if (paths.length) setForm({ refs: next })
+  }
+  const drop = async (e: React.DragEvent) => {
+    e.preventDefault(); e.stopPropagation()
+    const next = [...form.refs]
+    for (const f of [...e.dataTransfer.files].filter((x) => x.type.startsWith('image/'))) { const r = await api.invoke('ref:add', { name: f.name.replace(/\.[^.]+$/, ''), data: await f.arrayBuffer() }); next.push(`p:${r.rel}`) }
+    setForm({ refs: next })
+  }
+  return (
+    <div className="col" data-testid="refs-field" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
+      <div className="lab" title="Reference images are sent with every request. At most 16 images per request, so extra views are dropped first.">References {total} of 16</div>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        {[...form.styleRefs.map((r) => ({ r, style: true })), ...form.refs.map((r) => ({ r, style: false }))].map(({ r, style }) => (
+          <div key={r} className="box" style={{ width: 60, height: 60, position: 'relative', overflow: 'hidden' }} title={style ? 'Style reference' : 'Reference'} data-testid="ref-thumb">
+            <img src={refUrl(r)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <button type="button" aria-label="Remove reference" style={{ position: 'absolute', top: 0, right: 0, padding: '0 5px', borderRadius: 0 }} onClick={() => setForm(style ? { styleRefs: form.styleRefs.filter((x) => x !== r) } : { refs: form.refs.filter((x) => x !== r) })}>×</button>
+          </div>
+        ))}
+        <Btn ariaLabel="Add reference" title="Add reference images (or drop them here)" style={{ width: 60, height: 60, fontSize: 22 }} disabledReason={total >= 16 ? 'The limit is 16 images per request.' : undefined} onClick={() => void add().catch((e) => toast({ kind: 'error', text: String((e as Error).message) }))}>+</Btn>
+      </div>
+      {form.cast.members.length > 0 && <div className="muted" data-testid="cast-summary">Cast: {form.cast.members.map((m) => m.name).join(', ')}</div>}
+    </div>
   )
 }
 
@@ -311,10 +344,10 @@ function PromptPanel() {
         <div className="muted" data-testid="inpaint-hint" role="status" style={{ fontSize: 12 }}>{blocker}</div>
       )}
       <div className="row">
-        <Btn style={{ flex: 1 }} title="Load setup" shortcut="Ctrl+Shift+O" disabledReason="Saved setups are not available yet.">Load setup</Btn>
-        <Btn style={{ flex: 1 }} title="Save setup" shortcut="Ctrl+Shift+S" disabledReason="Saved setups are not available yet.">Save setup</Btn>
+        <Btn style={{ flex: 1 }} title="Load setup" shortcut="Ctrl+Shift+O" onClick={() => s.openDialog('loadSetup')}>Load setup</Btn>
+        <Btn style={{ flex: 1 }} title="Save setup" shortcut="Ctrl+Shift+S" onClick={() => { useApp.setState({ saveOnly: null }); s.openDialog('saveSetup') }}>Save setup</Btn>
       </div>
-      <Field label={locked ? 'Style (locked)' : 'Style'} id="f-style" value={locked ? doc!.style : form.fields.style} readOnly={locked} height={52}
+      <Field part="style" label={locked ? 'Style (locked)' : 'Style'} id="f-style" value={locked ? doc!.style : form.fields.style} readOnly={locked} height={52}
         onChange={(v) => setFields({ style: v })} placeholder="e.g. gritty painterly, muted earth tones"
         extra={locked && <Btn small title="Unlock the style. This creates a new style version" onClick={async () => {
           const ok = await s.ask('Unlock the style?', 'Changing the style creates a new version. Earlier images keep the style they were made with.', { confirmLabel: 'Unlock' })
@@ -322,8 +355,8 @@ function PromptPanel() {
           s.mutateDoc('Unlock style', (d) => { d.styleLocked = false })
           setFields({ style: doc!.style })
         }}>Unlock</Btn>} />
-      <Field label={form.mode === 'outpaint' ? 'Subject (optional)' : 'Subject'} id="f-subject" value={form.fields.subject} height={80} onChange={(v) => setFields({ subject: v })} placeholder={form.mode === 'outpaint' ? 'Nothing new' : doc?.layers.length ? 'Keep the current subject' : 'What is in the image'} />
-      <Field label="Background" id="f-bg" value={form.fields.background} height={48} onChange={(v) => setFields({ background: v })} placeholder={doc?.layers.length ? 'Same as current' : 'Let the model choose'} />
+      <Field part="subject" label={form.mode === 'outpaint' ? 'Subject (optional)' : 'Subject'} id="f-subject" value={form.fields.subject} height={80} onChange={(v) => setFields({ subject: v })} placeholder={form.mode === 'outpaint' ? 'Nothing new' : doc?.layers.length ? 'Keep the current subject' : 'What is in the image'} />
+      <Field part="background" label="Background" id="f-bg" value={form.fields.background} height={48} onChange={(v) => setFields({ background: v })} placeholder={doc?.layers.length ? 'Same as current' : 'Let the model choose'} />
       {form.mode === 'new' && (
         <>
           <div className="lab">Size</div>
@@ -339,6 +372,7 @@ function PromptPanel() {
             onClick={() => setForm({ keeps: form.keeps.includes(k) ? form.keeps.filter((x) => x !== k) : [...form.keeps, k] })}>{k}</button>
         ))}
       </div>
+      <RefsField />
       <div className="row">
         {(['draft', 'edit', 'final'] as PresetName[]).map((p) => (
           <Btn key={p} style={{ flex: 1 }} on={form.preset === p} onClick={() => setPreset(p)}>{p[0].toUpperCase() + p.slice(1)}</Btn>

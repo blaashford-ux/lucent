@@ -87,3 +87,5 @@ table.sc td { padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .tools button { padding: 6px 4px; }
 .tools input[type=text] { width: 100%; }
 .tools .lab { font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
+
+textarea { flex: none; }

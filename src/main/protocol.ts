@@ -2,6 +2,8 @@ import { net, protocol } from 'electron'
 import { resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { currentProject } from './project'
+import { userDataDir } from './paths'
+import { join } from 'node:path'
 
 export const SCHEME = 'lucent-file'
 
@@ -14,12 +16,13 @@ export function registerScheme() {
 /** lucent-file://p/<relative path in the open project>. Never serves anything outside the project folder. */
 export function registerHandler() {
   protocol.handle(SCHEME, async (req) => {
-    const proj = currentProject()
-    if (!proj) return new Response('No project', { status: 404 })
     const url = new URL(req.url)
+    // host "p" is the open project; host "lib" is the shared library
+    const root = url.host === 'lib' ? join(userDataDir(), 'library') : currentProject()?.folder
+    if (!root) return new Response('No project', { status: 404 })
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '')
-    const abs = resolve(proj.folder, rel)
-    if (abs !== proj.folder && !abs.startsWith(proj.folder + sep)) return new Response('Forbidden', { status: 403 })
+    const abs = resolve(root, rel)
+    if (abs !== root && !abs.startsWith(root + sep)) return new Response('Forbidden', { status: 403 })
     try {
       const res = await net.fetch(pathToFileURL(abs).toString())
       const headers = new Headers(res.headers)

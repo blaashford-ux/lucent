@@ -36,3 +36,6 @@ export const api: LucentApi = {
 }
 
 export const fileUrl = (rel: string) => `lucent-file://p/${rel.split('/').map(encodeURIComponent).join('/')}`
+export const libUrl = (rel: string) => `lucent-file://lib/${rel.split('/').map(encodeURIComponent).join('/')}`
+/** URL of a reference: "p:refs/x.png" lives in the project, "l:setups/..." in the shared library. */
+export const refUrl = (ref: string) => (ref.startsWith('l:') ? libUrl(ref.slice(2)) : fileUrl(ref.replace(/^p:/, '')))

@@ -56,7 +56,7 @@ export class JobQueue {
       fields: req.fields,
       request: {
         width: req.width, height: req.height, params: req.params, keeps: req.keeps,
-        selectionFile, markupFile, expand: req.expand, tileFill: req.tileFill, baseLayers: proj.getDoc(req.documentId).layers, baseSize: { w: proj.getDoc(req.documentId).width, h: proj.getDoc(req.documentId).height }, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
+        selectionFile, markupFile, refs: req.refs ?? [], styleRefs: req.styleRefs ?? [], expand: req.expand, tileFill: req.tileFill, baseLayers: proj.getDoc(req.documentId).layers, baseSize: { w: proj.getDoc(req.documentId).width, h: proj.getDoc(req.documentId).height }, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
         estimate: estimateCost(cfg, {
           model: req.params.model, quality: req.params.quality, width: req.width, height: req.height, n: req.params.n,
           partialImages: req.params.partialImages, referenceCount: 0,

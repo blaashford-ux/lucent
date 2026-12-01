@@ -9,6 +9,8 @@ import { Editor } from './views/Editor'
 import { Placeholder } from './views/Placeholders'
 import { Settings } from './views/Settings'
 import { History } from './views/History'
+import { Setups } from './views/Setups'
+import { Library } from './views/Library'
 import { Welcome } from './views/Welcome'
 
 const NAV: { id: View; label: string }[] = [
@@ -52,7 +54,7 @@ export function App() {
             {NAV.map((n) => <Btn key={n.id} on={view === n.id} onClick={() => setView(n.id)}>{n.label}</Btn>)}
             <Btn on={view === 'settings'} onClick={() => setView('settings')} style={{ marginTop: 'auto' }}>Settings</Btn>
           </nav>
-          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : <Placeholder view={view} />}
+          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : view === 'setups' ? <Setups /> : view === 'library' ? <Library /> : <Placeholder view={view} />}
         </div>
       )}
       <Dialogs />

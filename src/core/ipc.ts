@@ -11,6 +11,8 @@ import type {
 } from './types'
 import type { AppConfig } from './config'
 import type { Expand } from './outpaint'
+import type { Asset, AssetType } from './library'
+import type { SetupData, SetupRecord } from './setup'
 
 export interface RunRequest {
   /** Client-generated id; the same id is never queued twice (G3). */
@@ -27,6 +29,9 @@ export interface RunRequest {
   selection?: { w: number; h: number; data: ArrayBuffer }
   /** Markup: document-sized transparent PNG of annotations. */
   markup?: ArrayBuffer
+  /** Reference images (project-relative, "p:refs/x.png") sent after the base and style images. */
+  refs?: string[]
+  styleRefs?: string[]
   /** Outpaint: target canvas size and where the original sits. */
   expand?: Expand
   /** Outpaint: largest block of new pixels per pass. */
@@ -73,6 +78,15 @@ export interface CapabilityResult {
   costUsd: number
 }
 
+export interface ImportPreviewItem {
+  name: string
+  summary: string
+  /** Id of an existing setup with the same name, if any. */
+  clashWith?: string
+}
+
+export type ImportDecision = 'both' | 'replace' | 'skip'
+
 export interface AcceptResult {
   doc: DocumentData
 }
@@ -96,6 +110,32 @@ export interface IpcMap {
   'ledger:summary': [void, LedgerSummary]
   'cap:run': [{ models: string[]; items: string[] }, CapabilityResult[]]
 
+  'lib:assets': [{ type?: AssetType }, Asset[]]
+  'lib:asset:get': [{ id: string }, Asset | null]
+  'lib:asset:create': [{ type: AssetType; name: string }, Asset]
+  'lib:asset:update': [{ id: string; patch: Partial<Pick<Asset, 'name' | 'traits' | 'neverChange' | 'extras'>> }, Asset]
+  'lib:asset:duplicate': [{ id: string }, Asset]
+  'lib:asset:usage': [{ id: string }, string[]]
+  'lib:asset:delete': [{ id: string }, void]
+  'lib:image:set': [{ assetId: string; role: string; label?: string; data: ArrayBuffer }, Asset]
+  'lib:image:fromFile': [{ assetId: string; role: string; label?: string; source: 'project' | 'library' | 'path'; rel: string; crop?: { x: number; y: number; w: number; h: number } }, Asset]
+  'lib:image:remove': [{ imageId: string }, Asset]
+  'asset:sheet': [{ assetId: string; kind: 'turnaround' | 'expressions' }, { file: string; costUsd: number; width: number; height: number; layout: { cols: number; rows: number; roles: string[]; labels: string[] } }]
+  'asset:extract': [{ assetId: string; role: string; kind: 'clothing' | 'equipment'; hint: string; documentId: string; selection?: { w: number; h: number; data: ArrayBuffer } }, { asset: Asset; costUsd: number }]
+  'lib:pick': [{ multiple?: boolean }, string[]]
+  'lib:importImages': [{ type: AssetType; paths: string[] }, Asset[]]
+  'setup:list': [void, SetupRecord[]]
+  'setup:save': [{ id?: string; name: string; parts: SetupData; favourite?: boolean }, SetupRecord]
+  'setup:update': [{ id: string; patch: { name?: string; favourite?: boolean; parts?: SetupData } }, SetupRecord]
+  'setup:duplicate': [{ id: string }, SetupRecord]
+  'setup:delete': [{ id: string }, void]
+  'setup:materialize': [{ parts: SetupData }, SetupData]
+  'setup:export': [{ ids: string[] }, { path: string } | null]
+  'setup:importPreview': [void, { path: string; items: ImportPreviewItem[] } | null]
+  'setup:importApply': [{ path: string; decisions: Record<string, ImportDecision> }, { imported: number; skipped: number }]
+  'project:peek': [{ folder: string }, { name: string; form: string | null; style: string; dpi: number }]
+  'ref:check': [{ refs: string[] }, boolean[]]
+  'ref:add': [{ name: string; data?: ArrayBuffer; path?: string }, { rel: string }]
   'project:recent': [void, RecentProject[]]
   'project:create': [{ name: string }, ProjectOpenResult]
   'project:open': [{ folder: string }, ProjectOpenResult]
@@ -149,6 +189,8 @@ export interface EventMap {
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'app:getState', 'app:setState', 'app:getConfig', 'app:setConfig', 'app:quit', 'app:info',
   'key:status', 'key:set', 'key:remove', 'key:check', 'dialog:folder', 'file:exists', 'export:run', 'ledger:summary', 'cap:run',
+  'lib:assets', 'lib:asset:get', 'lib:asset:create', 'lib:asset:update', 'lib:asset:duplicate', 'lib:asset:usage', 'lib:asset:delete', 'lib:image:set', 'lib:image:fromFile', 'lib:image:remove', 'lib:pick', 'lib:importImages', 'asset:sheet', 'asset:extract',
+  'setup:list', 'setup:save', 'setup:update', 'setup:duplicate', 'setup:delete', 'setup:materialize', 'setup:export', 'setup:importPreview', 'setup:importApply', 'project:peek', 'ref:add', 'ref:check',
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:saveVersion',
   'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',

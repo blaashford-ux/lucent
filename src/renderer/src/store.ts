@@ -8,11 +8,13 @@ import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
 import { estimateCost } from '@core/cost'
 import { fitLegalSize } from '@core/size'
 import { describePlan, placeOriginal, planOutpaint, windowFor, type Expand } from '@core/outpaint'
+import type { CastMember, PartName, SetupData } from '@core/setup'
 import type { ProjectOpenResult, RunRequest } from '@core/ipc'
 import { selection } from './engine/selection'
 import { markup } from './engine/markup'
 import { useTools } from './tools'
 import { api, errorInfo } from './api'
+import { captureSetup as capture, formFromSnapshot } from './setups'
 
 export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
 
@@ -34,6 +36,12 @@ export interface FormState {
   expand: Expand
   /** Outpaint: largest block of new pixels per pass. */
   tile: number
+  /** Reference images ("p:refs/x.png") kept with the prompt, and style references. */
+  refs: string[]
+  styleRefs: string[]
+  cast: { members: CastMember[]; mode: 'per-character' | 'combined' }
+  /** Background plate from the library. */
+  bgAssetId?: string
 }
 
 export interface JobView extends GenerationRecord {
@@ -65,7 +73,7 @@ export interface Prompt {
   resolve: (ok: boolean) => void
 }
 
-const DEFAULT_FORM: FormState = {
+export const DEFAULT_FORM: FormState = {
   mode: 'new',
   fields: { style: '', subject: '', background: '' },
   keeps: ['Face', 'Pose', 'Lighting'],
@@ -78,7 +86,10 @@ const DEFAULT_FORM: FormState = {
   colorMatch: true,
   padding: 35,
   expand: { w: 0, h: 0, ax: 'center', ay: 'middle' },
-  tile: 1344
+  tile: 1344,
+  refs: [],
+  styleRefs: [],
+  cast: { members: [], mode: 'per-character' }
 }
 
 interface Store {
@@ -112,7 +123,7 @@ interface Store {
   spendToday: number
   toasts: Toast[]
   prompt: Prompt | null
-  dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize' | 'advanced' | 'export'
+  dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize' | 'advanced' | 'export' | 'saveSetup' | 'loadSetup'
   recentPrompts: string[]
 
   init: () => Promise<void>
@@ -159,6 +170,15 @@ interface Store {
   compare: { open: boolean; a: string; b: string; mode: 'slider' | 'side' }
   setCompare: (p: Partial<Store['compare']>) => void
   focusGen: string | null
+  projectDefaults: SetupData | null
+  setupsVersion: number
+  loadedSetup: { id: string; name: string } | null
+  /** When set, Save setup offers only this one part (the Saved menus). */
+  saveOnly: PartName | null
+  setupNewProject: string[]
+  captureSetup: () => SetupData
+  applySnapshot: (label: string, next: SetupData, unlockStyle?: boolean) => Promise<void>
+  setProjectDefaults: (d: SetupData | null) => Promise<void>
   inpaintBlocker: () => string
   commitDocChange: (label: string, before: DocumentData, after: DocumentData) => void
   saveVersion: () => Promise<void>
@@ -236,9 +256,12 @@ export const useApp = create<Store>((set, get) => ({
 
   applyOpen: async (r) => {
     await get().flush()
-    set({ project: r.project, docs: r.documents, doc: null, result: null, jobs: {}, undoStack: [], redoStack: [], view: 'editor' })
+    let defaults: SetupData | null = null
+    try { const raw = await api.invoke('kv:get', { key: 'defaults' }); if (raw) defaults = JSON.parse(raw) } catch { /* none */ }
+    set({ project: r.project, docs: r.documents, doc: null, result: null, jobs: {}, undoStack: [], redoStack: [], view: 'editor', projectDefaults: defaults })
     const id = r.lastDocumentId && r.documents.some((d) => d.id === r.lastDocumentId) ? r.lastDocumentId : r.documents[0]?.id
     if (id) await get().openDoc(id)
+    else set({ form: defaults ? formFromSnapshot(DEFAULT_FORM, defaults) : DEFAULT_FORM })
     const gens = await api.invoke('gen:list', { limit: 50 })
     set((s) => {
       const jobs = { ...s.jobs }
@@ -266,9 +289,11 @@ export const useApp = create<Store>((set, get) => ({
     await get().flush()
     const doc = await api.invoke('doc:open', { id })
     let form: FormState = { ...DEFAULT_FORM, width: doc.width, height: doc.height }
+    const defaults = get().projectDefaults
     try {
       const saved = await api.invoke('kv:get', { key: `form:${id}` })
       if (saved) form = { ...form, ...JSON.parse(saved) }
+      else if (defaults) form = formFromSnapshot(form, defaults) // a new image starts from the project's settings
     } catch { /* fall back to defaults */ }
     formDoc = id
     set({ doc, form, result: null, undoStack: [], redoStack: [], selectedLayer: doc.layers.at(-1)?.id ?? null, fit: true, dirtySinceVersion: false })
@@ -388,6 +413,8 @@ export const useApp = create<Store>((set, get) => ({
       extra.expand = form.expand; extra.tileFill = form.tile; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock
     }
     if (form.mode === 'edit') { extra.padding = form.padding / 100; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock }
+    extra.refs = form.refs
+    extra.styleRefs = form.styleRefs
     await api.invoke('gen:run', {
       clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: form.params,
       width: form.mode === 'new' ? form.width : form.mode === 'outpaint' ? form.expand.w : doc.width, height: form.mode === 'new' ? form.height : form.mode === 'outpaint' ? form.expand.h : doc.height, keeps: form.keeps, ...extra
@@ -515,9 +542,38 @@ export const useApp = create<Store>((set, get) => ({
   ask: (title, body, opts) =>
     new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
   openDialog: (dialog) => set({ dialog }),
+  captureSetup: () => capture(get().form, get().doc, get().appState),
+  setProjectDefaults: async (d) => {
+    set({ projectDefaults: d, ...(get().doc ? {} : { form: d ? formFromSnapshot(DEFAULT_FORM, d) : DEFAULT_FORM }) })
+    if (get().project) await api.invoke('kv:set', { key: 'defaults', value: d ? JSON.stringify(d) : '' })
+  },
+  /** Apply a snapshot to the screen as ONE undo step. Never generates. */
+  applySnapshot: async (label, next, unlockStyle) => {
+    const { doc, form } = get()
+    const before = { form: structuredClone(form), doc: doc ? structuredClone(doc) : null }
+    let nextDoc = doc ? structuredClone(doc) : null
+    if (unlockStyle && nextDoc?.styleLocked) { nextDoc.styleLocked = false; nextDoc.styleHistory.push({ text: nextDoc.style, at: Date.now() }) }
+    const nextForm = formFromSnapshot(form, next)
+    if (next.size && nextDoc) nextDoc.dpi = next.size.dpi
+    if (next.size) get().patchAppState({ exportFormat: next.size.format })
+    const after = { form: nextForm, doc: nextDoc }
+    const entry: HistoryEntry = {
+      label,
+      undo: () => { set({ form: before.form, doc: before.doc }); scheduleSave(get); scheduleFormSave(get) },
+      redo: () => { set({ form: after.form, doc: after.doc }); scheduleSave(get); scheduleFormSave(get) }
+    }
+    set((s) => ({ form: after.form, doc: after.doc ?? s.doc, undoStack: [...s.undoStack, entry].slice(-300), redoStack: [], dirtySinceVersion: true, dirtyUnsaved: !!after.doc }))
+    scheduleSave(get)
+    scheduleFormSave(get)
+  },
   compare: { open: false, a: 'original', b: 'current', mode: 'slider' },
   setCompare: (p) => set((s) => ({ compare: { ...s.compare, ...p } })),
   focusGen: null,
+  projectDefaults: null,
+  setupsVersion: 0,
+  loadedSetup: null,
+  saveOnly: null,
+  setupNewProject: [],
   reopenResult: (genId) => {
     const g = get().jobs[genId]
     if (g && g.status === 'done' && g.files.length && !g.accepted && g.documentId === get().doc?.id && !get().result) set({ result: { genId, index: 0 }, view: 'editor' })

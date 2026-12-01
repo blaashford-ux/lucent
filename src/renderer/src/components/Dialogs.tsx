@@ -4,6 +4,8 @@ import { useApp } from '../store'
 import { Modal, Btn } from './ui'
 import { SizeFields } from './SizeFields'
 import { AdvancedDialog, CanvasSizeDialog, ExportDialog, FirstRunDialog } from './MoreDialogs'
+import { LoadSetupDialog, SaveSetupDialog } from './SetupDialogs'
+import { NewProjectDialog } from './NewProject'
 
 export function PromptDialog() {
   const p = useApp((s) => s.prompt)
@@ -20,32 +22,6 @@ export function PromptDialog() {
       }
     >
       <div style={{ whiteSpace: 'pre-wrap' }}>{p.body}</div>
-    </Modal>
-  )
-}
-
-export function NewProjectDialog() {
-  const close = () => useApp.getState().openDialog(null)
-  const [name, setName] = useState('')
-  const create = async () => {
-    if (!name.trim()) return
-    close()
-    await useApp.getState().createProject(name.trim())
-  }
-  return (
-    <Modal
-      title="New project"
-      onClose={close}
-      actions={
-        <>
-          <Btn onClick={close}>Cancel</Btn>
-          <Btn className="primary" disabledReason={name.trim() ? undefined : 'Enter a project name.'} onClick={create}>Create project</Btn>
-        </>
-      }
-    >
-      <label className="lab" htmlFor="np-name">Project name</label>
-      <input id="np-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} placeholder="Mountain pass" />
-      <div className="muted">A project is a folder. It keeps every image, raw response and version.</div>
     </Modal>
   )
 }
@@ -146,6 +122,8 @@ export function Dialogs() {
       {d === 'advanced' && <AdvancedDialog />}
       {d === 'export' && <ExportDialog />}
       {d === 'canvasSize' && <CanvasSizeDialog />}
+      {d === 'saveSetup' && <SaveSetupDialog />}
+      {d === 'loadSetup' && <LoadSetupDialog />}
       <FirstRunDialog />
       <PromptDialog />
       <Toasts />

@@ -6,6 +6,7 @@ import { buildRequest } from '../core/request'
 import type { GenerationRecord, GenParams } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { renderDocument } from './exporter'
+import { loadRefs, refWarnings } from './refs'
 import { estimateShift } from '../core/align'
 import { fitLegalSize } from '../core/size'
 import { appendLedger } from './ledger'
@@ -86,6 +87,8 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
   const styleRef = req.styleLock ? await ensureStyleRef(project, doc, flat) : null
   const referenceLines = ['Image 1: base canvas. ' + (markupMode ? 'Follow the markup annotations, and do not reproduce them.' : 'Edit only the masked area.')]
   if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
+  const extra = await loadRefs(project, req as never, 1 + (styleRef ? 1 : 0))
+  referenceLines.push(...extra.lines)
   const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines })
   g.prompt = built.prompt
 
@@ -94,6 +97,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
   const image1 = await cropped.clone().resize(fit.request.w, fit.request.h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
   const images: Buffer[] = [image1]
   if (styleRef) images.push(await project.readFile(styleRef))
+  images.push(...extra.images)
 
   let maskPng: Buffer | undefined
   let markupPng: Buffer | undefined
@@ -118,7 +122,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
     ...g.request,
     fit, crop, plan: { selection: plan.selection },
     placement: { x: crop.x, y: crop.y, w: crop.w, h: crop.h },
-    warnings: [],
+    warnings: refWarnings(extra),
     sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: !!maskPng, markup: !!markupPng }
   }
   // Inputs are kept next to the raw output so any edit can be reproduced.
@@ -182,12 +186,15 @@ export async function runEdit(g: GenerationRecord, ctx: PipelineCtx): Promise<Ge
   const styleRef = req.styleLock ? await ensureStyleRef(project, doc, flat) : null
   const referenceLines = ['Image 1: base canvas. Apply the described change and keep everything else as it is.']
   if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
+  const extra = await loadRefs(project, req as never, 1 + (styleRef ? 1 : 0))
+  referenceLines.push(...extra.lines)
   const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: doc.width, height: doc.height, referenceLines })
   g.prompt = built.prompt
   const image1 = await sharp(flat).resize(fit.request.w, fit.request.h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
   const images: Buffer[] = [image1]
   if (styleRef) images.push(await project.readFile(styleRef))
-  g.request = { ...g.request, fit, warnings: [], sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: false, markup: false } }
+  images.push(...extra.images)
+  g.request = { ...g.request, fit, warnings: refWarnings(extra), sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: false, markup: false } }
   g.rawFiles = [await project.saveFile('raw', `${g.id}-input.png`, image1)]
   ctx.save(g)
 

@@ -9,6 +9,7 @@ import type { GenerationRecord, GenParams, Usage } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { renderDocument } from './exporter'
 import { ensureStyleRef } from './inpaint'
+import { loadRefs, refWarnings } from './refs'
 import { appendLedger } from './ledger'
 import type { PipelineCtx } from './pipeline'
 import { getProvider } from './providers'
@@ -71,6 +72,8 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
   const styleBytes = styleRef ? await project.readFile(styleRef) : null
   const referenceLines = ['Image 1: base canvas. Fill the masked area as a seamless continuation of the visible image.']
   if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
+  const extra = await loadRefs(project, req as never, 1 + (styleRef ? 1 : 0))
+  referenceLines.push(...extra.lines)
   const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, continuation: true, params: req.params, width: W, height: H, referenceLines })
   g.prompt = built.prompt
 
@@ -82,8 +85,8 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
     expandResult: { w: W, h: H, ox, oy },
     placement: { x: 0, y: 0, w: W, h: H },
     progress: { done: 0, total },
-    warnings: [],
-    sent: { ...req.params, n: 1, prompt: built.prompt, passes: total, images: styleRef ? 2 : 1 }
+    warnings: refWarnings(extra),
+    sent: { ...req.params, n: 1, prompt: built.prompt, passes: total, images: 1 + (styleRef ? 1 : 0) + extra.images.length }
   }
   g.rawFiles = []
   ctx.save(g)
@@ -125,7 +128,7 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
       }
       const pr: ProviderRequest = {
         ...req.params, kind: 'edit', n: 1, partialImages: 0, prompt: built.prompt, size: win.fit.request,
-        images: styleBytes ? [image1, styleBytes] : [image1], mask: maskPng
+        images: [image1, ...(styleBytes ? [styleBytes] : []), ...extra.images], mask: maskPng
       }
       const result = await getProvider().edit(pr, { signal: ctx.signal, onPartial: ctx.onPartial })
       g.rawFiles.push(await project.saveFile('raw', `${g.id}-v${v + 1}-t${k + 1}.png`, result.images[0]))
