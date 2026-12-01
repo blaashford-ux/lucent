@@ -1,0 +1,10 @@
+Read docs/PLAN.md, docs/UX.md and the images in docs/design/. Build the whole
+app in one run, M0 to M7, without stopping for review. docs/UX.md is part of
+the requirements: its IDs apply to every feature as you build it, and it wins
+over the mockups. Read CLAUDE.md and write a task list first. Check the current
+OpenAI image API docs before writing the provider. Use the mock provider for
+automated tests. If OPENAI_API_KEY is set, run real capability checks, spending
+no more than US$5; otherwise mark them not verified. Test and screenshot each
+milestone before starting the next. Ask only if truly blocked; otherwise
+record the choice in docs/DECISIONS.md. Finish only when the Definition of
+done in docs/UX.md is met, and report anything that is not.

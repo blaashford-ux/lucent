@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Composer</title>
+<style>
+body{margin:0}
+a{color:#7fb4ff}a:hover{color:#a9ccff}
+button{font:inherit;cursor:pointer;border:1px solid #343a46;background:#232731;color:#e6e8ec;border-radius:6px;padding:8px 12px}
+.on{background:#7fb4ff;border-color:#7fb4ff;color:#0e1116;font-weight:600}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a3a9b5}
+.box{background:#1d2027;border:1px solid #343a46;border-radius:6px;padding:8px 10px}
+.in{background:#1d2027;border:1px solid #343a46;border-radius:6px;padding:8px;color:#e6e8ec;font:inherit;resize:none}
+</style>
+</head><body>
+
+<div style="width:1440px;height:900px;display:flex;background:#15171c;color:#e6e8ec;font:13px 'Segoe UI',system-ui,sans-serif;overflow:hidden">
+  <nav style="width:88px;display:flex;flex-direction:column;gap:8px;padding:12px 8px;border-right:1px solid #2a2f39">
+    <button type="button">Editor</button><button type="button">Library</button><button type="button" class="on">Scenes</button><button type="button">Setups</button><button type="button">History</button><button type="button" style="margin-top:auto">Settings</button>
+  </nav>
+  <section style="width:340px;display:flex;flex-direction:column;gap:10px;padding:20px;border-right:1px solid #2a2f39">
+    <h1 style="margin:0 0 6px;font-size:20px">Scene composer</h1><div style="display:flex;gap:6px"><button type="button" style="flex:1" title="Load setup (Ctrl+Shift+O)">Load setup</button><button type="button" style="flex:1" title="Save setup (Ctrl+Shift+S)">Save setup</button></div>
+    <div class="lab">Characters, back to front</div>
+    <div class="box" style="border-color:#7fb4ff;line-height:1.6"><strong>1. Character A</strong><br>Travel leathers, ash spear<br>Stands watch on the ridge</div>
+    <div class="box" style="border-color:#ffb454;line-height:1.6"><strong>2. Character B</strong><br>Wool cloak, lantern<br>Kneels by the fire</div>
+    <div style="display:flex;gap:6px"><button type="button" style="flex:1">Add character</button><button type="button">Duplicate</button><button type="button">Remove</button></div>
+    <div class="lab" style="margin-top:10px">Passes</div>
+    <div style="display:flex;gap:6px"><button type="button" class="on" style="flex:1">One per character</button><button type="button" style="flex:1">Combined</button></div>
+    <div style="color:#a3a9b5">2 characters, 2 requests.</div>
+  </section>
+  <main style="flex:1;display:flex;flex-direction:column;gap:8px;padding:20px;min-width:0">
+    <div class="lab">Paint where each character goes</div>
+    <div style="height:380px;position:relative;background:repeating-linear-gradient(135deg,#252a34 0 14px,#2a303b 14px 28px);border-radius:6px">
+      <span style="position:absolute;left:16px;top:12px">Current background</span>
+      <div style="position:absolute;left:110px;top:60px;width:140px;height:300px;background:rgba(127,180,255,.28);border:2px dashed #7fb4ff;border-radius:70px;box-sizing:border-box;padding:20px;text-align:center">1</div>
+      <div style="position:absolute;left:340px;top:180px;width:170px;height:180px;background:rgba(255,180,84,.25);border:2px dashed #ffb454;border-radius:70px;box-sizing:border-box;padding:20px;text-align:center">2</div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><label for="st" class="lab">Style (locked)</label><button type="button" style="padding:4px 10px">Unlock</button></div>
+    <textarea id="st" readonly class="in" style="height:44px;border-style:dashed;color:#c3c8d1">Gritty painterly, muted earth tones, warm rim light.</textarea>
+    <label for="su" class="lab">Subject</label>
+    <textarea id="su" class="in" style="height:56px">Two travellers making camp, wary.</textarea>
+    <label for="bg" class="lab">Background</label>
+    <textarea id="bg" class="in" style="height:44px" placeholder="Same as current"></textarea>
+    <div style="display:flex;gap:8px;align-items:center"><button type="button">Draft preset</button><span style="margin-left:auto;color:#a3a9b5">US$[estimate]</span><button type="button" class="on" style="padding:12px 24px">Generate scene</button></div>
+  </main>
+  <aside style="width:380px;display:flex;flex-direction:column;gap:8px;padding:20px;border-left:1px solid #2a2f39">
+    <div class="lab">Pass 1 of 2: references 6 of 16</div>
+    <div class="box">1. Current canvas (mask applies here)</div>
+    <div class="box">2. Style reference</div>
+    <div class="box">3. Character A face</div>
+    <div class="box">4. Character A front</div>
+    <div class="box">5. Travel leathers</div>
+    <div class="box">6. Ash spear</div>
+    <div class="lab" style="margin-top:10px">Assembled prompt</div>
+    <div class="box" style="white-space:pre-line;line-height:1.6;font-family:Consolas,monospace;font-size:12px">[image roles]
+Style: [locked style text]
+Subject: Character A: [fixed traits]. Stands watch on the ridge. [scene subject]
+Background: Same as current.
+Do not change: [never-change list].</div>
+    <button type="button">View full request</button>
+  </aside>
+</div>
+</body></html>

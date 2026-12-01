@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Main</title>
+<style>
+body{margin:0}
+a{color:#7fb4ff}a:hover{color:#a9ccff}
+button{font:inherit;cursor:pointer;border:1px solid #343a46;background:#232731;color:#e6e8ec;border-radius:6px;padding:7px 10px}
+.on{background:#7fb4ff;border-color:#7fb4ff;color:#0e1116;font-weight:600}
+.m{background:none;border:0;padding:6px 8px}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a3a9b5}
+.box{background:#1d2027;border:1px solid #343a46;border-radius:6px}
+</style>
+</head><body>
+
+<div style="width:1440px;height:900px;display:flex;flex-direction:column;background:#15171c;color:#e6e8ec;font:13px 'Segoe UI',system-ui,sans-serif;overflow:hidden">
+  <div style="height:48px;display:flex;align-items:center;gap:4px;padding:0 12px;border-bottom:1px solid #2a2f39">
+    <button type="button" class="m">File</button><button type="button" class="m">Edit</button><button type="button" class="m">View</button><button type="button" class="m">Image</button><button type="button" class="m">Help</button>
+    <button type="button" title="Undo (Ctrl+Z)" style="margin-left:16px">Undo</button><button type="button" title="Redo (Ctrl+Y)">Redo</button>
+    <span style="margin:0 auto;color:#a3a9b5">Mountain pass / scene 03 (unsaved version)</span>
+    <button type="button" title="Export (Ctrl+Shift+E)">Export</button>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <nav style="width:84px;display:flex;flex-direction:column;gap:8px;padding:12px 8px;border-right:1px solid #2a2f39">
+      <button type="button" class="on">Editor</button><button type="button">Library</button><button type="button">Scenes</button><button type="button">Setups</button><button type="button">History</button><button type="button" style="margin-top:auto">Settings</button>
+    </nav>
+    <div style="width:92px;display:flex;flex-direction:column;gap:5px;padding:10px 8px;border-right:1px solid #2a2f39">
+      <button type="button" class="on" title="Brush (B)">Brush</button><button type="button" title="Eraser (E)">Erase</button><button type="button" title="Move (V)">Move</button><button type="button" title="Rectangle (R)">Rect</button><button type="button" title="Lasso (L)">Lasso</button><button type="button">Polygon</button><button type="button" title="Fill select (F)">Fill</button><button type="button">Markup</button><button type="button">Restore</button>
+      <div class="lab" style="margin-top:8px">Size 48</div><input type="range" aria-label="Brush size" value="40" style="width:100%">
+      <div class="lab">Feather 12</div><input type="range" aria-label="Feather" value="25" style="width:100%">
+      <button type="button">Invert</button><button type="button">Clear</button>
+    </div>
+    <main style="flex:1;display:flex;flex-direction:column;min-width:0">
+      <div style="flex:1;position:relative;display:flex;align-items:center;justify-content:center;background:#0f1115">
+        <div style="width:600px;height:400px;position:relative;background:repeating-linear-gradient(135deg,#252a34 0 14px,#2a303b 14px 28px)">
+          <span style="position:absolute;left:12px;top:10px;color:#c3c8d1">Canvas image</span>
+          <div style="position:absolute;left:310px;top:130px;width:150px;height:180px;border-radius:50%;background:rgba(127,180,255,.28);border:2px dashed #7fb4ff"></div>
+        </div>
+        <div class="box" style="position:absolute;bottom:14px;display:flex;align-items:center;gap:6px;padding:6px 8px">
+          <button type="button" aria-label="Previous result">&lt;</button><span>1 of 2</span><button type="button" aria-label="Next result">&gt;</button>
+          <button type="button" class="on" title="Accept (Enter)">Accept</button><button type="button">Retry</button><button type="button">Discard</button><button type="button" title="Hold \ to see before">Before</button>
+        </div>
+      </div>
+      <div style="height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;border-top:1px solid #2a2f39;color:#a3a9b5;white-space:nowrap">
+        <span>1536 × 1024</span><span>Selection 258 × 288</span>
+        <button type="button" class="m" aria-label="Zoom out" style="margin-left:auto">−</button><span>62%</span><button type="button" class="m" aria-label="Zoom in">+</button><button type="button" class="m">Fit</button><button type="button" class="m">100%</button>
+        <span>Today US$[spend]</span>
+      </div>
+      <div style="height:96px;display:flex;gap:10px;padding:10px 12px;border-top:1px solid #2a2f39">
+        <div class="box" style="width:96px;padding:8px">v1 original</div><div class="box" style="width:96px;padding:8px">v2 outpaint</div><div class="box" style="width:96px;padding:8px;border-color:#7fb4ff">v3 current</div>
+        <button type="button" style="margin-left:auto;align-self:center">Compare</button>
+      </div>
+    </main>
+    <div style="width:180px;display:flex;flex-direction:column;gap:6px;padding:12px 10px;border-left:1px solid #2a2f39">
+      <div class="lab">Layers</div>
+      <div class="box" style="padding:8px;border-color:#7fb4ff">Result preview</div>
+      <div class="box" style="padding:8px">Expand left</div>
+      <div class="box" style="padding:8px">Original</div>
+      <div class="lab">Opacity 100%</div><input type="range" aria-label="Layer opacity" value="100" style="width:100%">
+      <div style="display:flex;flex-wrap:wrap;gap:4px"><button type="button">Hide</button><button type="button">Copy</button><button type="button">Merge</button><button type="button">Delete</button></div>
+    </div>
+    <aside style="width:320px;display:flex;flex-direction:column;gap:9px;padding:14px;border-left:1px solid #2a2f39">
+      <div style="display:flex;gap:5px"><button type="button" class="on" style="flex:1">Inpaint</button><button type="button" style="flex:1">Outpaint</button><button type="button" style="flex:1">Edit</button><button type="button" style="flex:1">New</button></div>
+      <div style="display:flex;gap:6px"><button type="button" style="flex:1" title="Load setup (Ctrl+Shift+O)">Load setup</button><button type="button" style="flex:1" title="Save setup (Ctrl+Shift+S)">Save setup</button></div>
+      <div style="display:flex;align-items:center;justify-content:space-between"><label for="st" class="lab">Style (locked)</label><div style="display:flex;gap:5px"><button type="button" aria-label="Saved style prompts" style="padding:3px 10px">Saved</button><button type="button" style="padding:3px 10px">Unlock</button></div></div>
+      <textarea id="st" readonly class="box" style="height:52px;padding:8px;color:#c3c8d1;font:inherit;resize:none;border-style:dashed">Gritty painterly, muted earth tones, warm rim light.</textarea>
+      <div style="display:flex;align-items:center;justify-content:space-between"><label for="p" class="lab">Subject</label><div style="display:flex;gap:5px"><button type="button" aria-label="Saved subject prompts" style="padding:3px 10px">Saved</button></div></div>
+      <textarea id="p" class="box" style="height:80px;padding:8px;color:#e6e8ec;font:inherit;resize:vertical">Replace the pack with a rolled bedroll and coil of rope.</textarea>
+      <div style="display:flex;align-items:center;justify-content:space-between"><label for="bg" class="lab">Background</label><div style="display:flex;gap:5px"><button type="button" aria-label="Saved background prompts" style="padding:3px 10px">Saved</button></div></div>
+      <textarea id="bg" class="box" placeholder="Same as current" style="height:48px;padding:8px;color:#e6e8ec;font:inherit;resize:vertical"></textarea>
+      <div class="lab">Keep unchanged</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px"><button type="button" class="on">Face</button><button type="button" class="on">Pose</button><button type="button" class="on">Lighting</button><button type="button">Text</button></div>
+      <div class="lab">References 2 of 16</div>
+      <div style="display:flex;gap:8px"><div class="box" style="width:60px;height:60px;padding:6px;box-sizing:border-box">Face</div><div class="box" style="width:60px;height:60px;padding:6px;box-sizing:border-box">Gear</div><button type="button" aria-label="Add reference" style="width:60px;height:60px;font-size:22px">+</button></div>
+      <div style="display:flex;gap:5px"><button type="button" style="flex:1">Draft</button><button type="button" class="on" style="flex:1">Edit</button><button type="button" style="flex:1">Final</button></div>
+      <button type="button">Advanced settings</button>
+      <div style="margin-top:auto;color:#a3a9b5">Estimated cost: US$[estimate]</div>
+      <button type="button" class="on" style="padding:11px">Generate (Ctrl+Enter)</button>
+    </aside>
+  </div>
+</div>
+</body></html>

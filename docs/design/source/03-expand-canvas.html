@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Outpaint</title>
+<style>
+body{margin:0}
+a{color:#7fb4ff}a:hover{color:#a9ccff}
+button{font:inherit;cursor:pointer;border:1px solid #343a46;background:#232731;color:#e6e8ec;border-radius:6px;padding:8px 12px}
+.on{background:#7fb4ff;border-color:#7fb4ff;color:#0e1116;font-weight:600}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a3a9b5}
+.in{background:#1d2027;border:1px solid #343a46;border-radius:6px;padding:9px;color:#e6e8ec;font:inherit;box-sizing:border-box;width:100%}
+</style>
+</head><body>
+
+<div style="width:1440px;height:900px;display:flex;background:#15171c;color:#e6e8ec;font:13px 'Segoe UI',system-ui,sans-serif;overflow:hidden">
+  <main style="flex:1;display:flex;align-items:center;justify-content:center;background:#0f1115">
+    <div style="width:960px;height:540px;position:relative;border:2px dashed #7fb4ff;background:rgba(127,180,255,.12)">
+      <div style="position:absolute;left:210px;top:0;width:540px;height:540px;background:repeating-linear-gradient(135deg,#252a34 0 14px,#2a303b 14px 28px);padding:12px;box-sizing:border-box">Original 1080 × 1080, drag to place</div>
+      <span style="position:absolute;left:12px;top:12px">New area</span>
+      <span style="position:absolute;right:12px;bottom:12px">New area</span>
+    </div>
+  </main>
+  <aside style="width:380px;display:flex;flex-direction:column;gap:12px;padding:20px;border-left:1px solid #2a2f39">
+    <h1 style="margin:0;font-size:20px">Expand canvas</h1>
+    <div style="display:flex;gap:6px"><button type="button" style="flex:1" title="Load setup (Ctrl+Shift+O)">Load setup</button><button type="button" style="flex:1" title="Save setup (Ctrl+Shift+S)">Save setup</button></div>
+    <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+      <label class="lab">Target width<input class="in" value="1920"></label>
+      <label class="lab">Target height<input class="in" value="1080"></label>
+    </div>
+    <div class="lab">Anchor original</div>
+    <div style="display:flex;gap:6px"><button type="button">Left</button><button type="button" class="on">Centre</button><button type="button">Right</button><button type="button">Custom</button></div>
+    <label for="s" class="lab">Style (locked)</label>
+    <textarea id="s" readonly class="in" style="height:52px;resize:none;border-style:dashed;color:#c3c8d1">Gritty painterly, muted earth tones, warm rim light.</textarea>
+    <div style="display:flex;align-items:center;justify-content:space-between"><label for="p" class="lab">Subject (optional)</label><div style="display:flex;gap:5px"><button type="button" aria-label="Saved subject prompts" style="padding:3px 10px">Saved</button></div></div>
+    <textarea id="p" class="in" style="height:56px;resize:none" placeholder="Nothing new"></textarea>
+    <div style="display:flex;align-items:center;justify-content:space-between"><label for="bg" class="lab">Background</label><div style="display:flex;gap:5px"><button type="button" aria-label="Saved background prompts" style="padding:3px 10px">Saved</button></div></div>
+    <textarea id="bg" class="in" style="height:56px;resize:none" placeholder="Same as current"></textarea>
+    <div class="lab">Quality</div>
+    <div style="display:flex;gap:6px"><button type="button">Low</button><button type="button">Medium</button><button type="button" class="on">High</button></div>
+    <div style="color:#a3a9b5">Two passes: left side, then right side.</div>
+    <button type="button" class="on" style="margin-top:auto;padding:12px">Expand</button>
+  </aside>
+</div>
+</body></html>

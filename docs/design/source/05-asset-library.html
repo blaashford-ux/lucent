@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Library</title>
+<style>
+body{margin:0}
+a{color:#7fb4ff}a:hover{color:#a9ccff}
+button{font:inherit;cursor:pointer;border:1px solid #343a46;background:#232731;color:#e6e8ec;border-radius:6px;padding:8px 12px}
+.on{background:#7fb4ff;border-color:#7fb4ff;color:#0e1116;font-weight:600}
+.lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a3a9b5}
+.box{background:#1d2027;border:1px solid #343a46;border-radius:6px}
+.ph{background:repeating-linear-gradient(135deg,#252a34 0 10px,#2a303b 10px 20px);border-radius:6px;padding:8px;box-sizing:border-box;color:#c3c8d1}
+</style>
+</head><body>
+
+<div style="width:1440px;height:900px;display:flex;background:#15171c;color:#e6e8ec;font:13px 'Segoe UI',system-ui,sans-serif;overflow:hidden">
+  <nav style="width:88px;display:flex;flex-direction:column;gap:8px;padding:12px 8px;border-right:1px solid #2a2f39">
+    <button type="button">Editor</button><button type="button" class="on">Library</button><button type="button">Scenes</button><button type="button">Setups</button><button type="button">History</button><button type="button" style="margin-top:auto">Settings</button>
+  </nav>
+  <main style="flex:1;display:flex;flex-direction:column;gap:16px;padding:20px">
+    <div style="display:flex;gap:8px">
+      <button type="button" class="on">Characters</button><button type="button">Clothing</button><button type="button">Equipment</button><button type="button">Backgrounds</button><button type="button">Styles</button>
+      <button type="button" style="margin-left:auto">Import images</button><button type="button">New character</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:16px">
+      <div class="box" style="padding:10px;border-color:#7fb4ff"><div class="ph" style="height:220px">Portrait</div><p style="margin:8px 0 0"><strong>Character A</strong><br>v2, 5 of 5 views</p></div>
+      <div class="box" style="padding:10px"><div class="ph" style="height:220px">Portrait</div><p style="margin:8px 0 0"><strong>Character B</strong><br>v1, 3 of 5 views</p></div>
+      <div class="box" style="padding:10px"><div class="ph" style="height:220px">Portrait</div><p style="margin:8px 0 0"><strong>Character C</strong><br>v1, face only</p></div>
+    </div>
+  </main>
+  <aside style="width:480px;display:flex;flex-direction:column;gap:14px;padding:20px;border-left:1px solid #2a2f39">
+    <h1 style="margin:0;font-size:20px">Character A</h1>
+    <div class="lab">Approved reference views</div>
+    <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:8px">
+      <div class="ph" style="height:130px">Face</div><div class="ph" style="height:130px">Front</div><div class="ph" style="height:130px">3/4</div><div class="ph" style="height:130px">Side</div><div class="ph" style="height:130px">Back</div>
+    </div>
+    <div style="display:flex;gap:8px"><button type="button" style="flex:1">Generate turnaround</button><button type="button" style="flex:1">Generate expressions</button></div>
+    <label for="t" class="lab">Fixed traits (sent word for word)</label>
+    <textarea id="t" class="box" style="height:130px;padding:10px;color:#e6e8ec;font:inherit;resize:none">Adult, mid-twenties. Auburn braid over left shoulder. Green eyes. Small scar through right eyebrow. Tall, athletic build.</textarea>
+    <label for="n" class="lab">Never change</label>
+    <textarea id="n" class="box" style="height:64px;padding:10px;color:#e6e8ec;font:inherit;resize:none">Scar side, eye colour, hair colour.</textarea>
+    <div class="lab">Default outfit and equipment</div>
+    <div style="display:flex;gap:6px"><button type="button">Travel leathers</button><button type="button">Ash spear (right hand)</button></div>
+    <button type="button" class="on" style="margin-top:auto;padding:12px">Use in scene</button>
+  </aside>
+</div>
+</body></html>
