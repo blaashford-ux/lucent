@@ -96,7 +96,7 @@ export function Toasts() {
           {t.error && (
             <>
               <div>{t.error.advice}</div>
-              <div className="muted">{t.error.mayHaveBeenBilled ? 'May have been billed.' : 'Not billed.'}</div>
+              {(t.error.mayHaveBeenBilled || !/not billed/i.test(t.error.advice)) && <div className="muted">{t.error.mayHaveBeenBilled ? 'May have been billed.' : 'Not billed.'}</div>}
               <pre className="details">{t.error.details || 'No further details.'}</pre>
             </>
           )}

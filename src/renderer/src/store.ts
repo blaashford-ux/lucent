@@ -323,7 +323,8 @@ export const useApp = create<Store>((set, get) => ({
     const doc = await api.invoke('doc:create', { name, width: w, height: h })
     set({ docs: await api.invoke('doc:list', undefined) })
     await get().openDoc(doc.id)
-    get().setForm({ width: w, height: h, ...(prevDoc ? inheritForm(prev, prevDoc) : {}) })
+    // text typed before the first image existed must survive creating it
+    get().setForm({ width: w, height: h, ...(prevDoc ? inheritForm(prev, prevDoc) : { fields: prev.fields, cast: prev.cast, refs: prev.refs, styleRefs: prev.styleRefs, keeps: prev.keeps, preset: prev.preset, params: prev.params, styleLock: prev.styleLock, bgAssetId: prev.bgAssetId }) })
   },
   importImage: async (a) => {
     if (!(await get().confirmLeaveResult())) return
@@ -523,6 +524,9 @@ export const useApp = create<Store>((set, get) => ({
       jobs: { ...s.jobs, [result.genId]: { ...s.jobs[result.genId], accepted: true } }
     }))
     set({ docs: await api.invoke('doc:list', undefined) })
+    // the first image is in: the next step is editing it, and its description must not leak into inpaint or outpaint
+    const f = get().form
+    if (f.mode === 'new') get().setForm({ mode: 'edit', fields: { ...f.fields, subject: '' } })
   },
   discard: () => {
     const r = get().result
@@ -691,7 +695,7 @@ export const useApp = create<Store>((set, get) => ({
       set((s) => ({ jobs: { ...s.jobs, [id]: { ...s.jobs[id], accepted: true } }, scene: { ...s.scene, status: { ...s.scene.status, [k]: { state: 'done', genId: id } } } }))
     }
     set((s) => ({ scene: { ...s.scene, running: false } }))
-    get().toast({ kind: 'info', text: only ? 'Character regenerated.' : 'Scene finished.' })
+    get().toast({ kind: 'info', text: only ? 'Character regenerated.' : 'Scene finished. Each character was added as a layer; open the Editor to see them.' })
   },
   setProjectDefaults: async (d) => {
     set({ projectDefaults: d, ...(get().doc ? {} : { form: d ? formFromSnapshot(DEFAULT_FORM, d) : DEFAULT_FORM }) })
