@@ -1,0 +1,77 @@
+import sharp from 'sharp'
+import { assemblePrompt } from '../core/prompt'
+import { fitLegalSize } from '../core/size'
+import { actualCost } from '../core/cost'
+import { getConfig } from './state'
+import { getProvider } from './providers'
+import type { Project } from './project'
+import type { GenerationRecord } from '../core/types'
+import type { ProviderRequest } from '../providers/types'
+
+export interface PipelineCtx {
+  project: Project
+  signal: AbortSignal
+  onPartial: (png: Buffer, i: number) => void
+  /** Called after each paid step, so the record is saved before anything can fail. */
+  save: (g: GenerationRecord) => void
+}
+
+/** Runs one generation record end to end. Raw output is always written before processing. */
+export async function runGeneration(g: GenerationRecord, ctx: PipelineCtx): Promise<GenerationRecord> {
+  const req = g.request as unknown as {
+    width: number
+    height: number
+    params: ProviderRequest
+    keeps: string[]
+    warnings?: string[]
+  }
+  const provider = getProvider()
+  const doc = g.documentId ? ctx.project.getDoc(g.documentId) : null
+  const fit = fitLegalSize(req.width, req.height)
+  const style = doc?.styleLocked ? doc.style : g.fields.style
+  const prompt = assemblePrompt({
+    style,
+    subject: g.fields.subject,
+    background: g.fields.background,
+    keeps: req.keeps,
+    isEdit: g.mode !== 'new'
+  })
+  g.prompt = prompt
+  const warnings: string[] = []
+  if (fit.beyondLimits)
+    warnings.push(
+      `${req.width}×${req.height} is beyond the API limits. A smaller base (${fit.request.w}×${fit.request.h}) was generated and scaled up, which can look soft.`
+    )
+  g.request = { ...g.request, fit, warnings, sent: { ...req.params, size: fit.request, prompt } }
+  ctx.save(g)
+
+  const pr: ProviderRequest = { ...req.params, kind: 'generate', prompt, size: fit.request }
+  const result = await provider.generate(pr, { signal: ctx.signal, onPartial: ctx.onPartial })
+
+  // 1. Save the raw response before any processing, so paid output is never lost.
+  const rawFiles: string[] = []
+  for (let i = 0; i < result.images.length; i++) {
+    rawFiles.push(await ctx.project.saveFile('raw', `${g.id}-${i + 1}.${pr.outputFormat === 'jpeg' ? 'jpg' : pr.outputFormat}`, result.images[i]))
+  }
+  rawFiles.push(await ctx.project.saveFile('raw', `${g.id}.json`, Buffer.from(JSON.stringify(result.raw, null, 2))))
+  g.rawFiles = rawFiles
+  g.usage = result.usage
+  g.costUsd = actualCost(getConfig(), pr.model, result.usage)
+  ctx.save(g)
+
+  // 2. Process to the exact target size.
+  const files: string[] = []
+  for (let i = 0; i < result.images.length; i++) {
+    let img = sharp(result.images[i])
+    if (fit.mode === 'crop') {
+      const left = Math.floor(fit.trim.w / 2)
+      const top = Math.floor(fit.trim.h / 2)
+      img = img.extract({ left, top, width: fit.target.w, height: fit.target.h })
+    } else if (fit.mode === 'scale') {
+      img = img.resize(fit.target.w, fit.target.h, { fit: 'fill', kernel: 'lanczos3' })
+    }
+    files.push(await ctx.project.saveFile('images', `${g.id}-${i + 1}.png`, await img.png().toBuffer()))
+  }
+  g.files = files
+  return g
+}

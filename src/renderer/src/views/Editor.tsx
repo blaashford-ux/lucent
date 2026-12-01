@@ -1,0 +1,284 @@
+import { useState } from 'react'
+import { CanvasView, useImg } from '../components/CanvasView'
+import { SizeFields } from '../components/SizeFields'
+import { Btn, Splitter, useNow } from '../components/ui'
+import { usd } from '../components/format'
+import { layersTopFirst, useApp, type JobView } from '../store'
+import { useTools, type Tool } from '../tools'
+import { fileUrl } from '../api'
+import type { PresetName } from '@core/types'
+
+const TOOLS: { id: Tool; label: string; cmd?: string; shortcut?: string }[] = [
+  { id: 'brush', label: 'Brush', shortcut: 'B' },
+  { id: 'eraser', label: 'Erase', shortcut: 'E' },
+  { id: 'move', label: 'Move', shortcut: 'V' },
+  { id: 'rect', label: 'Rect', shortcut: 'R' },
+  { id: 'lasso', label: 'Lasso', shortcut: 'L' },
+  { id: 'polygon', label: 'Polygon' },
+  { id: 'fill', label: 'Fill', shortcut: 'F' },
+  { id: 'markup', label: 'Markup' },
+  { id: 'restore', label: 'Restore' }
+]
+
+function ToolStrip() {
+  const { tool, setTool, brushSize, feather, setBrushSize, setFeather } = useTools()
+  const width = useApp((s) => s.appState?.panels.tools ?? 92)
+  const doc = useApp((s) => s.doc)
+  const hasImage = !!doc?.layers.length
+  return (
+    <div className="tools" style={{ width }} aria-label="Tools">
+      {TOOLS.map((t) => (
+        <Btn key={t.id} on={tool === t.id} title={t.label} shortcut={t.shortcut} onClick={() => setTool(t.id)}
+          disabledReason={t.id === 'move' || hasImage ? undefined : 'Open or generate an image first.'}>
+          {t.label}
+        </Btn>
+      ))}
+      <div className="lab" style={{ marginTop: 8 }}>Size {brushSize}</div>
+      <input type="range" aria-label="Brush size" min={1} max={500} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} />
+      <div className="lab">Feather {feather}</div>
+      <input type="range" aria-label="Feather" min={0} max={200} value={feather} onChange={(e) => setFeather(Number(e.target.value))} />
+      <Btn disabledReason="Selection tools are not available yet.">Invert</Btn>
+      <Btn disabledReason="There is no selection to clear.">Clear</Btn>
+    </div>
+  )
+}
+
+function StatusBar() {
+  const { doc, zoom, spendToday, setZoom, fitView } = useApp()
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState('')
+  const commit = () => {
+    const n = Number(text.replace('%', ''))
+    if (n > 0) setZoom(n / 100)
+    setEditing(false)
+  }
+  return (
+    <div className="statusbar" data-testid="statusbar">
+      <span data-testid="image-size">{doc ? `${doc.width} × ${doc.height}` : 'No image'}</span>
+      <span data-testid="selection-size">Selection: none</span>
+      <span style={{ marginLeft: 'auto' }} />
+      <button type="button" className="m" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(zoom / 1.25)}>−</button>
+      {editing ? (
+        <input aria-label="Zoom percent" autoFocus style={{ width: 64 }} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false) }} />
+      ) : (
+        <span role="button" tabIndex={0} data-testid="zoom" title="Click to type a zoom level" style={{ cursor: 'text', minWidth: 44, textAlign: 'center' }}
+          onClick={() => { setText(String(Math.round(zoom * 100))); setEditing(true) }}
+          onKeyDown={(e) => e.key === 'Enter' && (setText(String(Math.round(zoom * 100))), setEditing(true))}>
+          {Math.round(zoom * 100)}%
+        </span>
+      )}
+      <button type="button" className="m" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(zoom * 1.25)}>+</button>
+      <button type="button" className="m" title="Fit to window (2)" onClick={fitView}>Fit</button>
+      <button type="button" className="m" title="Zoom to 100% (1)" onClick={() => setZoom(1)}>100%</button>
+      <span data-testid="spend-today">Today {usd(spendToday)}</span>
+    </div>
+  )
+}
+
+function Thumb({ rel }: { rel?: string }) {
+  const img = useImg(rel)
+  return img ? <img src={fileUrl(rel!)} alt="" /> : <img alt="" />
+}
+
+function HistoryStrip() {
+  const { jobs, doc } = useApp()
+  const list = Object.values(jobs).filter((j) => j.documentId === doc?.id).sort((a, b) => a.createdAt - b.createdAt)
+  const h = useApp((s) => s.appState?.panels.history ?? 96)
+  return (
+    <div className="histbar" style={{ minHeight: h }} data-testid="history-strip">
+      {list.length === 0 && <span className="muted" style={{ alignSelf: 'center' }}>Every generation for this image appears here, kept even if you discard it.</span>}
+      {list.map((j, i) => (
+        <div key={j.id} className={`thumb${j.accepted ? ' sel' : ''}`} title={j.prompt || 'No prompt yet'}>
+          <Thumb rel={j.files[0]} />
+          <span>v{i + 1} {j.mode}</span>
+          <span className="muted">{j.status === 'done' ? (j.accepted ? 'accepted' : j.discarded ? 'discarded' : 'ready') : j.status}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function LayersPanel() {
+  const { doc, selectedLayer, mutateDoc } = useApp()
+  const width = useApp((s) => s.appState?.panels.layers ?? 180)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const sel = doc?.layers.find((l) => l.id === selectedLayer)
+  const setSel = (id: string) => useApp.setState({ selectedLayer: id })
+  return (
+    <div className="panel" style={{ width }} aria-label="Layers">
+      <Splitter panel="layers" min={140} max={360} />
+      <div className="lab">Layers</div>
+      {!doc?.layers.length && <div className="muted">Layers appear here when you accept a result.</div>}
+      {doc && layersTopFirst(doc.layers).map((l) => (
+        <div key={l.id} role="button" tabIndex={0} className={`layer${l.id === selectedLayer ? ' sel' : ''}${l.visible ? '' : ' hidden'}`}
+          onClick={() => setSel(l.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSel(l.id)}
+          onDoubleClick={() => setRenaming(l.id)}>
+          {renaming === l.id ? (
+            <input autoFocus defaultValue={l.name} aria-label="Layer name" style={{ width: '100%' }}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={(e) => { const n = e.target.value.trim(); setRenaming(null); if (n && n !== l.name) mutateDoc('Rename layer', (d) => { d.layers.find((x) => x.id === l.id)!.name = n }) }}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null) }} />
+          ) : (
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.name}</span>
+          )}
+        </div>
+      ))}
+      <div className="lab">Opacity {Math.round((sel?.opacity ?? 1) * 100)}%</div>
+      <input type="range" aria-label="Layer opacity" min={0} max={100} disabled={!sel} value={Math.round((sel?.opacity ?? 1) * 100)}
+        onChange={(e) => sel && mutateDoc('Layer opacity', (d) => { d.layers.find((x) => x.id === sel.id)!.opacity = Number(e.target.value) / 100 })} />
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <Btn small disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc(sel.visible ? 'Hide layer' : 'Show layer', (d) => { const l = d.layers.find((x) => x.id === sel.id)!; l.visible = !l.visible })}>{sel && !sel.visible ? 'Show' : 'Hide'}</Btn>
+        <Btn small disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc('Duplicate layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); d.layers.splice(i + 1, 0, { ...d.layers[i], id: crypto.randomUUID(), name: `${d.layers[i].name} copy` }) })}>Copy</Btn>
+        <Btn small disabledReason="Merging layers is not available yet." onClick={() => undefined}>Merge</Btn>
+        <Btn small className="danger" disabledReason={sel ? undefined : 'Select a layer first.'} onClick={() => sel && mutateDoc('Delete layer', (d) => { d.layers = d.layers.filter((x) => x.id !== sel.id) })}>Delete</Btn>
+        <Btn small disabledReason={sel && doc!.layers.indexOf(sel) < doc!.layers.length - 1 ? undefined : 'Already on top.'} onClick={() => sel && mutateDoc('Raise layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i + 1, 0, l) })}>Up</Btn>
+        <Btn small disabledReason={sel && doc!.layers.indexOf(sel) > 0 ? undefined : 'Already at the bottom.'} onClick={() => sel && mutateDoc('Lower layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i - 1, 0, l) })}>Down</Btn>
+      </div>
+    </div>
+  )
+}
+
+function JobsBar() {
+  const jobs = useApp((s) => s.jobs)
+  const doc = useApp((s) => s.doc)
+  const cancel = useApp((s) => s.cancelJob)
+  const now = useNow()
+  const active = Object.values(jobs).filter((j) => j.status === 'queued' || j.status === 'running')
+  if (!active.length) return null
+  return (
+    <div className="box busybar col" data-testid="jobs-bar" style={{ gap: 4 }}>
+      {active.map((j: JobView) => {
+        const secs = j.status === 'running' ? Math.round((j.elapsedMs + (now - j.receivedAt)) / 1000) : 0
+        return (
+          <div className="row" key={j.id}>
+            {j.partial && <img alt="Partial preview" src={j.partial} style={{ height: 28, borderRadius: 3 }} />}
+            <span>{j.status === 'running' ? `Generating… ${secs}s` : `Queued (${j.queuePosition})`}{j.documentId !== doc?.id ? ' in another image' : ''}</span>
+            <Btn small onClick={() => void cancel(j.id)} title={j.status === 'running' ? 'Cancel (the request may still be billed)' : 'Remove from queue'}>{j.status === 'running' ? 'Cancel' : 'Remove'}</Btn>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function ResultBar() {
+  const { result, jobs, accept, retry, discard, stepResult, setBefore } = useApp()
+  if (!result) return null
+  const g = jobs[result.genId]
+  const n = g?.files.length ?? 1
+  return (
+    <div className="box resultbar" data-testid="result-bar" role="toolbar" aria-label="Result">
+      <Btn ariaLabel="Previous result" title="Previous result" shortcut="Left" onClick={() => stepResult(-1)} disabledReason={n > 1 ? undefined : 'There is only one result.'}>&lt;</Btn>
+      <span data-testid="result-count" style={{ whiteSpace: 'nowrap' }}>{result.index + 1} of {n}</span>
+      <Btn ariaLabel="Next result" title="Next result" shortcut="Right" onClick={() => stepResult(1)} disabledReason={n > 1 ? undefined : 'There is only one result.'}>&gt;</Btn>
+      <Btn className="on" title="Accept" shortcut="Enter" onClick={() => void accept()}>Accept</Btn>
+      <Btn title="Retry with the same settings" onClick={() => void retry()}>Retry</Btn>
+      <Btn title="Close the preview. The result stays in History" shortcut="Esc" onClick={discard}>Discard</Btn>
+      <button type="button" title="Hold to see the image before this result (\)" onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)}>Before</button>
+    </div>
+  )
+}
+
+const MODES: { id: 'inpaint' | 'outpaint' | 'edit' | 'new'; label: string }[] = [
+  { id: 'inpaint', label: 'Inpaint' },
+  { id: 'outpaint', label: 'Outpaint' },
+  { id: 'edit', label: 'Edit' },
+  { id: 'new', label: 'New' }
+]
+
+function Field(p: { label: string; id: string; value: string; onChange: (v: string) => void; readOnly?: boolean; height: number; placeholder?: string; extra?: React.ReactNode }) {
+  return (
+    <>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <label htmlFor={p.id} className="lab">{p.label}</label>
+        <div className="row" style={{ gap: 5 }}>
+          <Btn small ariaLabel={`Saved ${p.label.toLowerCase()} prompts`} disabledReason="Saved prompts are not available yet.">Saved</Btn>
+          {p.extra}
+        </div>
+      </div>
+      <textarea id={p.id} readOnly={p.readOnly} value={p.value} placeholder={p.placeholder} spellCheck style={{ height: p.height }} onChange={(e) => p.onChange(e.target.value)} />
+    </>
+  )
+}
+
+function PromptPanel() {
+  const s = useApp()
+  const { doc, form, setFields, setForm, setPreset, result } = s
+  const width = s.appState?.panels.right ?? 320
+  const locked = !!doc?.styleLocked
+  const est = s.estimate()
+  const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : undefined
+  const modeReason = (m: string) => (m === 'new' ? undefined : 'This mode is not available yet.')
+  return (
+    <aside className="panel right" style={{ width }} aria-label="Prompt">
+      <Splitter panel="right" min={260} max={520} />
+      <div className="row">
+        {MODES.map((m) => (
+          <Btn key={m.id} on={form.mode === m.id} style={{ flex: 1 }} disabledReason={modeReason(m.id)} onClick={() => setForm({ mode: m.id })}>{m.label}</Btn>
+        ))}
+      </div>
+      <div className="row">
+        <Btn style={{ flex: 1 }} title="Load setup" shortcut="Ctrl+Shift+O" disabledReason="Saved setups are not available yet.">Load setup</Btn>
+        <Btn style={{ flex: 1 }} title="Save setup" shortcut="Ctrl+Shift+S" disabledReason="Saved setups are not available yet.">Save setup</Btn>
+      </div>
+      <Field label={locked ? 'Style (locked)' : 'Style'} id="f-style" value={locked ? doc!.style : form.fields.style} readOnly={locked} height={52}
+        onChange={(v) => setFields({ style: v })} placeholder="e.g. gritty painterly, muted earth tones"
+        extra={locked && <Btn small title="Unlock the style. This creates a new style version" onClick={async () => {
+          const ok = await s.ask('Unlock the style?', 'Changing the style creates a new version. Earlier images keep the style they were made with.', { confirmLabel: 'Unlock' })
+          if (!ok) return
+          s.mutateDoc('Unlock style', (d) => { d.styleLocked = false })
+          setFields({ style: doc!.style })
+        }}>Unlock</Btn>} />
+      <Field label="Subject" id="f-subject" value={form.fields.subject} height={80} onChange={(v) => setFields({ subject: v })} placeholder={doc?.layers.length ? 'Keep the current subject' : 'What is in the image'} />
+      <Field label="Background" id="f-bg" value={form.fields.background} height={48} onChange={(v) => setFields({ background: v })} placeholder={doc?.layers.length ? 'Same as current' : 'Let the model choose'} />
+      {form.mode === 'new' && (
+        <>
+          <div className="lab">Size</div>
+          <SizeFields width={form.width} height={form.height} onChange={(w, h) => setForm({ width: w, height: h })} ratioLock={form.ratioLock} onRatioLock={(b) => setForm({ ratioLock: b })} dpi={doc?.dpi}
+            onDpi={(d) => doc && s.mutateDoc('DPI', (x) => { x.dpi = d })} />
+        </>
+      )}
+      <div className="lab">Keep unchanged</div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        {['Face', 'Pose', 'Lighting', 'Background', 'Text'].map((k) => (
+          <button key={k} type="button" className={form.keeps.includes(k) ? 'on' : ''} aria-pressed={form.keeps.includes(k)}
+            onClick={() => setForm({ keeps: form.keeps.includes(k) ? form.keeps.filter((x) => x !== k) : [...form.keeps, k] })}>{k}</button>
+        ))}
+      </div>
+      <div className="row">
+        {(['draft', 'edit', 'final'] as PresetName[]).map((p) => (
+          <Btn key={p} style={{ flex: 1 }} on={form.preset === p} onClick={() => setPreset(p)}>{p[0].toUpperCase() + p.slice(1)}</Btn>
+        ))}
+      </div>
+      <Btn disabledReason="Advanced settings are not available yet.">Advanced settings</Btn>
+      <div className="col sticky-foot">
+        <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
+        <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>Generate (Ctrl+Enter)</Btn>
+      </div>
+    </aside>
+  )
+}
+
+export function Editor() {
+  const doc = useApp((s) => s.doc)
+  const hidden = useApp((s) => s.panelsHidden)
+  return (
+    <div className={`body${hidden ? ' hidden-panels' : ''}`} style={{ flex: 1, minWidth: 0 }}>
+      <ToolStrip />
+      <main className="center">
+        <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
+          <div style={{ flex: 1, display: 'flex', position: 'relative', minWidth: 0 }}>
+            <CanvasView />
+            <JobsBar />
+            <ResultBar />
+          </div>
+        </div>
+        <StatusBar />
+        <HistoryStrip />
+      </main>
+      {doc && <LayersPanel />}
+      <PromptPanel />
+    </div>
+  )
+}

@@ -1,0 +1,476 @@
+import { create } from 'zustand'
+import type {
+  AppState, DocumentData, EditMode, ErrorInfo, GenParams, GenerationRecord, Layer, PresetName, ProjectInfo, PromptFields,
+  RecentProject
+} from '@core/types'
+import type { AppConfig } from '@core/config'
+import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
+import { estimateCost } from '@core/cost'
+import { fitLegalSize } from '@core/size'
+import type { ProjectOpenResult } from '@core/ipc'
+import { api } from './api'
+
+export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
+
+export interface FormState {
+  mode: EditMode
+  fields: PromptFields
+  keeps: string[]
+  preset: PresetName
+  params: GenParams
+  width: number
+  height: number
+  ratioLock: boolean
+}
+
+export interface JobView extends GenerationRecord {
+  elapsedMs: number
+  receivedAt: number
+  queuePosition: number
+  partial?: string
+}
+
+export interface HistoryEntry {
+  label: string
+  undo: () => void
+  redo: () => void
+}
+
+export interface Toast {
+  id: number
+  kind: 'info' | 'error'
+  text: string
+  error?: ErrorInfo
+  retry?: () => void
+}
+
+export interface Prompt {
+  title: string
+  body: string
+  confirmLabel?: string
+  danger?: boolean
+  resolve: (ok: boolean) => void
+}
+
+const DEFAULT_FORM: FormState = {
+  mode: 'new',
+  fields: { style: '', subject: '', background: '' },
+  keeps: ['Face', 'Pose', 'Lighting'],
+  preset: 'edit',
+  params: paramsForPreset('edit'),
+  width: 1024,
+  height: 1024,
+  ratioLock: false
+}
+
+interface Store {
+  ready: boolean
+  info: { version: string; provider: string; userData: string; testMode: boolean } | null
+  appState: AppState | null
+  config: AppConfig
+  recent: RecentProject[]
+  project: ProjectInfo | null
+  docs: { id: string; name: string; updatedAt: number }[]
+  doc: DocumentData | null
+  selectedLayer: string | null
+  view: View
+  panelsHidden: boolean
+  // viewport
+  zoom: number
+  pan: { x: number; y: number }
+  fit: boolean
+  stage: { w: number; h: number }
+  // form
+  form: FormState
+  // jobs and results
+  jobs: Record<string, JobView>
+  result: { genId: string; index: number } | null
+  before: boolean
+  // history
+  undoStack: HistoryEntry[]
+  redoStack: HistoryEntry[]
+  dirtySinceVersion: boolean
+  dirtyUnsaved: boolean
+  spendToday: number
+  toasts: Toast[]
+  prompt: Prompt | null
+  dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize'
+  recentPrompts: string[]
+
+  init: () => Promise<void>
+  setView: (v: View) => void
+  patchAppState: (p: Partial<AppState>) => void
+  applyOpen: (r: ProjectOpenResult) => Promise<void>
+  createProject: (name: string) => Promise<void>
+  openProject: (folder: string) => Promise<void>
+  closeProject: () => Promise<void>
+  openDoc: (id: string) => Promise<void>
+  createDoc: (name: string, w: number, h: number) => Promise<void>
+  importImage: (a: { name: string; data?: ArrayBuffer; path?: string }) => Promise<void>
+  mutateDoc: (label: string, fn: (d: DocumentData) => void) => void
+  undo: () => void
+  redo: () => void
+  setForm: (p: Partial<FormState>) => void
+  setFields: (p: Partial<PromptFields>) => void
+  setPreset: (p: PresetName) => void
+  setParams: (p: Partial<GenParams>) => void
+  run: () => Promise<void>
+  retry: () => Promise<void>
+  cancelJob: (id: string) => Promise<void>
+  retryJob: (id: string) => Promise<void>
+  accept: () => Promise<void>
+  discard: () => void
+  stepResult: (d: 1 | -1) => void
+  setBefore: (b: boolean) => void
+  setZoom: (z: number, anchor?: { x: number; y: number }) => void
+  setPan: (p: { x: number; y: number }) => void
+  fitView: () => void
+  setStage: (w: number, h: number) => void
+  toast: (t: Omit<Toast, 'id'>) => void
+  dismissToast: (id: number) => void
+  ask: (title: string, body: string, opts?: { confirmLabel?: string; danger?: boolean }) => Promise<boolean>
+  openDialog: (d: Store['dialog']) => void
+  saveVersion: () => Promise<void>
+  flush: () => Promise<void>
+  refreshSpend: () => Promise<void>
+  estimate: () => number
+}
+
+let toastId = 1
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let formTimer: ReturnType<typeof setTimeout> | null = null
+let formDoc: string | null = null
+export const uid = () => crypto.randomUUID()
+
+export const useApp = create<Store>((set, get) => ({
+  ready: false,
+  info: null,
+  appState: null,
+  config: DEFAULT_CONFIG,
+  recent: [],
+  project: null,
+  docs: [],
+  doc: null,
+  selectedLayer: null,
+  view: 'editor',
+  panelsHidden: false,
+  zoom: 1,
+  pan: { x: 0, y: 0 },
+  fit: true,
+  stage: { w: 800, h: 600 },
+  form: DEFAULT_FORM,
+  jobs: {},
+  result: null,
+  before: false,
+  undoStack: [],
+  redoStack: [],
+  dirtySinceVersion: false,
+  dirtyUnsaved: false,
+  spendToday: 0,
+  toasts: [],
+  prompt: null,
+  dialog: null,
+  recentPrompts: [],
+
+  init: async () => {
+    const [info, appState, config, recent, cur] = await Promise.all([
+      api.invoke('app:info', undefined), api.invoke('app:getState', undefined), api.invoke('app:getConfig', undefined),
+      api.invoke('project:recent', undefined), api.invoke('project:current', undefined)
+    ])
+    set({ info, appState, config, recent, recentPrompts: appState.recentPrompts })
+    api.on('job:update', (j) => {
+      const prev = get().jobs[j.id]
+      set((s) => ({ jobs: { ...s.jobs, [j.id]: { ...j, receivedAt: Date.now(), partial: j.status === 'running' ? prev?.partial : undefined } } }))
+      if (j.status === 'done') {
+        void get().refreshSpend()
+        const s = get()
+        if (!s.result && j.documentId === s.doc?.id && j.files.length) set({ result: { genId: j.id, index: 0 }, before: false })
+      }
+      if (j.status === 'failed' || j.status === 'cancelled') void get().refreshSpend()
+    })
+    api.on('job:partial', (p) => set((s) => (s.jobs[p.id] ? { jobs: { ...s.jobs, [p.id]: { ...s.jobs[p.id], partial: p.dataUrl } } } : s)))
+    api.on('job:error', ({ id, error }) => {
+      if (error.code === 'cancelled') return
+      get().toast({ kind: 'error', text: error.message, error, retry: error.retryable ? () => void get().retryJob(id) : undefined })
+    })
+    if (cur) await get().applyOpen(cur)
+    set({ ready: true })
+  },
+
+  setView: (view) => set({ view }),
+  patchAppState: (p) => {
+    set((s) => ({ appState: s.appState ? { ...s.appState, ...p } : s.appState }))
+    void api.invoke('app:setState', p)
+  },
+
+  applyOpen: async (r) => {
+    await get().flush()
+    set({ project: r.project, docs: r.documents, doc: null, result: null, jobs: {}, undoStack: [], redoStack: [], view: 'editor' })
+    const id = r.lastDocumentId && r.documents.some((d) => d.id === r.lastDocumentId) ? r.lastDocumentId : r.documents[0]?.id
+    if (id) await get().openDoc(id)
+    const gens = await api.invoke('gen:list', { limit: 50 })
+    set((s) => {
+      const jobs = { ...s.jobs }
+      for (const g of gens) jobs[g.id] = { ...g, elapsedMs: 0, receivedAt: Date.now(), queuePosition: 0 }
+      return { jobs }
+    })
+    set({ recent: await api.invoke('project:recent', undefined) })
+    void get().refreshSpend()
+  },
+  createProject: async (name) => get().applyOpen(await api.invoke('project:create', { name })),
+  openProject: async (folder) => {
+    try {
+      await get().applyOpen(await api.invoke('project:open', { folder }))
+    } catch (e) {
+      get().toast({ kind: 'error', text: `Could not open that project. ${(e as Error).message}` })
+    }
+  },
+  closeProject: async () => {
+    await get().flush()
+    await api.invoke('project:close', undefined)
+    set({ project: null, doc: null, docs: [], result: null, jobs: {}, recent: await api.invoke('project:recent', undefined) })
+  },
+
+  openDoc: async (id) => {
+    await get().flush()
+    const doc = await api.invoke('doc:open', { id })
+    let form: FormState = { ...DEFAULT_FORM, width: doc.width, height: doc.height }
+    try {
+      const saved = await api.invoke('kv:get', { key: `form:${id}` })
+      if (saved) form = { ...form, ...JSON.parse(saved) }
+    } catch { /* fall back to defaults */ }
+    formDoc = id
+    set({ doc, form, result: null, undoStack: [], redoStack: [], selectedLayer: doc.layers.at(-1)?.id ?? null, fit: true, dirtySinceVersion: false })
+    const gens = await api.invoke('gen:list', { documentId: id, limit: 50 })
+    const open = gens.find((g) => g.status === 'done' && !g.accepted && !g.discarded && g.files.length)
+    if (open) set({ result: { genId: open.id, index: 0 } })
+  },
+  createDoc: async (name, w, h) => {
+    const doc = await api.invoke('doc:create', { name, width: w, height: h })
+    set({ docs: await api.invoke('doc:list', undefined) })
+    await get().openDoc(doc.id)
+    get().setForm({ width: w, height: h })
+  },
+  importImage: async (a) => {
+    try {
+      const doc = await api.invoke('doc:importImage', a)
+      set({ docs: await api.invoke('doc:list', undefined) })
+      await get().openDoc(doc.id)
+    } catch (e) {
+      get().toast({ kind: 'error', text: `Could not open that image. ${(e as Error).message}` })
+    }
+  },
+
+  mutateDoc: (label, fn) => {
+    const before = get().doc
+    if (!before) return
+    const after = structuredClone(before)
+    fn(after)
+    const entry: HistoryEntry = {
+      label,
+      undo: () => { set({ doc: structuredClone(before), dirtyUnsaved: true }); scheduleSave(get) },
+      redo: () => { set({ doc: structuredClone(after), dirtyUnsaved: true }); scheduleSave(get) }
+    }
+    set((s) => ({ doc: after, undoStack: [...s.undoStack, entry].slice(-200), redoStack: [], dirtySinceVersion: true, dirtyUnsaved: true }))
+    scheduleSave(get)
+  },
+  undo: () => {
+    const e = get().undoStack.at(-1)
+    if (!e) return
+    e.undo()
+    set((s) => ({ undoStack: s.undoStack.slice(0, -1), redoStack: [...s.redoStack, e] }))
+  },
+  redo: () => {
+    const e = get().redoStack.at(-1)
+    if (!e) return
+    e.redo()
+    set((s) => ({ redoStack: s.redoStack.slice(0, -1), undoStack: [...s.undoStack, e] }))
+  },
+
+  setForm: (p) => {
+    set((s) => ({ form: { ...s.form, ...p } }))
+    scheduleFormSave(get)
+  },
+  setFields: (p) => get().setForm({ fields: { ...get().form.fields, ...p } }),
+  setPreset: (preset) => {
+    const f = get().form
+    get().setForm({ preset, params: { ...f.params, ...paramsForPreset(preset), n: f.params.n, background: f.params.background, outputFormat: f.params.outputFormat, compression: f.params.compression } })
+    get().patchAppState({ preset })
+  },
+  setParams: (p) => get().setForm({ params: { ...get().form.params, ...p } }),
+
+  estimate: () => {
+    const { form, config } = get()
+    return estimateCost(config, {
+      model: form.params.model, quality: form.params.quality, width: fitLegalSize(form.width, form.height).request.w,
+      height: fitLegalSize(form.width, form.height).request.h, n: form.params.n, partialImages: form.params.partialImages,
+      referenceCount: 0, promptChars: form.fields.style.length + form.fields.subject.length + form.fields.background.length
+    })
+  },
+
+  run: async () => {
+    const { doc, form, config } = get()
+    if (!doc) return
+    if (get().result) {
+      get().toast({ kind: 'info', text: 'Accept, retry or discard the current result first.' })
+      return
+    }
+    const est = get().estimate()
+    if (est > config.confirmAbove) {
+      const ok = await get().ask('Send this request?', `Estimated cost is US$${est.toFixed(2)}, above your US$${config.confirmAbove.toFixed(2)} confirmation limit.`, { confirmLabel: 'Generate' })
+      if (!ok) return
+    }
+    const text = form.fields.subject.trim()
+    if (text) {
+      const recent = [text, ...get().recentPrompts.filter((p) => p !== text)].slice(0, 30)
+      set({ recentPrompts: recent })
+      get().patchAppState({ recentPrompts: recent })
+    }
+    await api.invoke('gen:run', {
+      clientId: uid(), documentId: doc.id, mode: form.mode, fields: form.fields, params: form.params,
+      width: form.width, height: form.height, keeps: form.keeps
+    })
+  },
+  retry: async () => {
+    const r = get().result
+    if (!r) return
+    const g = get().jobs[r.genId]
+    set({ result: null })
+    if (!g) return
+    await api.invoke('gen:discard', { id: g.id })
+    set((s) => ({ jobs: { ...s.jobs, [g.id]: { ...s.jobs[g.id], discarded: true } } }))
+    await get().run()
+  },
+  retryJob: async (id) => {
+    const g = get().jobs[id] ?? (await api.invoke('gen:get', { id }))
+    if (!g) return
+    if (g.error?.code === 'timeout') {
+      const ok = await get().ask('Retry after a timeout?', 'The first request may already have been billed. Retrying sends a new request that is billed again.', { confirmLabel: 'Retry anyway' })
+      if (!ok) return
+    }
+    const r = g.request as { width: number; height: number; params: GenParams; keeps: string[] }
+    await api.invoke('gen:run', { clientId: uid(), documentId: g.documentId ?? '', mode: g.mode, fields: g.fields, params: r.params, width: r.width, height: r.height, keeps: r.keeps, parentId: g.parentId })
+  },
+  cancelJob: async (id) => {
+    const j = get().jobs[id]
+    if (j?.status === 'running') {
+      const ok = await get().ask('Cancel this request?', 'It has already been sent. OpenAI may still bill for it even if you cancel.', { confirmLabel: 'Cancel request', danger: true })
+      if (!ok) return
+    }
+    await api.invoke('gen:cancel', { id })
+  },
+  accept: async () => {
+    const { result, doc } = get()
+    if (!result || !doc) return
+    const r = await api.invoke('gen:accept', { id: result.genId, index: result.index, documentId: doc.id })
+    const before = structuredClone(doc)
+    const after = r.doc
+    const entry: HistoryEntry = {
+      label: 'Accept result',
+      undo: () => { set({ doc: structuredClone(before), dirtyUnsaved: true }); scheduleSave(get) },
+      redo: () => { set({ doc: structuredClone(after), dirtyUnsaved: true }); scheduleSave(get) }
+    }
+    set((s) => ({
+      doc: after, result: null, selectedLayer: after.layers.at(-1)?.id ?? null, fit: true,
+      undoStack: [...s.undoStack, entry].slice(-200), redoStack: [], dirtySinceVersion: true,
+      jobs: { ...s.jobs, [result.genId]: { ...s.jobs[result.genId], accepted: true } }
+    }))
+    set({ docs: await api.invoke('doc:list', undefined) })
+  },
+  discard: () => {
+    const r = get().result
+    if (!r) return
+    void api.invoke('gen:discard', { id: r.genId })
+    set((s) => ({ result: null, jobs: { ...s.jobs, [r.genId]: { ...s.jobs[r.genId], discarded: true } } }))
+  },
+  stepResult: (d) => {
+    const r = get().result
+    if (!r) return
+    const n = get().jobs[r.genId]?.files.length ?? 1
+    set({ result: { ...r, index: (r.index + d + n) % n } })
+  },
+  setBefore: (before) => set({ before }),
+
+  setZoom: (z, anchor) => {
+    const { zoom, pan, stage } = get()
+    const nz = Math.min(32, Math.max(0.02, z))
+    const a = anchor ?? { x: stage.w / 2, y: stage.h / 2 }
+    const wx = (a.x - pan.x) / zoom
+    const wy = (a.y - pan.y) / zoom
+    set({ zoom: nz, pan: { x: a.x - wx * nz, y: a.y - wy * nz }, fit: false })
+  },
+  setPan: (pan) => set({ pan, fit: false }),
+  fitView: () => {
+    const { doc, stage, result, jobs } = get()
+    let w = doc?.width ?? 1024
+    let h = doc?.height ?? 1024
+    if (doc && doc.layers.length === 0 && result) {
+      const g = jobs[result.genId]
+      const t = (g?.request as { fit?: { target: { w: number; h: number } } } | undefined)?.fit?.target
+      if (t) { w = t.w; h = t.h }
+    }
+    const z = Math.min(32, Math.max(0.02, Math.min((stage.w - 40) / w, (stage.h - 40) / h)))
+    set({ zoom: z, pan: { x: (stage.w - w * z) / 2, y: (stage.h - h * z) / 2 }, fit: true })
+  },
+  setStage: (w, h) => {
+    const s = get()
+    const dx = (w - s.stage.w) / 2
+    const dy = (h - s.stage.h) / 2
+    set({ stage: { w, h } })
+    if (s.fit) get().fitView()
+    else set((st) => ({ pan: { x: st.pan.x + dx, y: st.pan.y + dy } })) // keep the view centred on resize (C3)
+  },
+
+  toast: (t) => {
+    const id = toastId++
+    set((s) => ({ toasts: [...s.toasts, { ...t, id }] }))
+    if (t.kind === 'info') setTimeout(() => get().dismissToast(id), 5000)
+  },
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  ask: (title, body, opts) =>
+    new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
+  openDialog: (dialog) => set({ dialog }),
+
+  saveVersion: async () => {
+    await get().flush()
+    try {
+      await api.invoke('project:saveVersion', { name: get().doc?.name })
+      set({ dirtySinceVersion: false })
+      get().toast({ kind: 'info', text: 'Version saved.' })
+    } catch (e) {
+      get().toast({ kind: 'error', text: (e as Error).message })
+    }
+  },
+  flush: async () => {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+    if (formTimer) { clearTimeout(formTimer); formTimer = null }
+    const { doc, form } = get()
+    if (doc && get().dirtyUnsaved) { await api.invoke('doc:save', doc); set({ dirtyUnsaved: false }) }
+    if (formDoc && get().project) await api.invoke('kv:set', { key: `form:${formDoc}`, value: JSON.stringify(form) }).catch(() => undefined)
+  },
+  refreshSpend: async () => set({ spendToday: await api.invoke('spend:today', undefined) })
+}))
+
+function scheduleSave(get: () => Store) {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(async () => {
+    saveTimer = null
+    const { doc } = get()
+    if (doc) {
+      await api.invoke('doc:save', doc)
+      useApp.setState({ dirtyUnsaved: false })
+    }
+  }, 250)
+}
+
+function scheduleFormSave(get: () => Store) {
+  if (formTimer) clearTimeout(formTimer)
+  formTimer = setTimeout(() => {
+    formTimer = null
+    if (formDoc && get().project) void api.invoke('kv:set', { key: `form:${formDoc}`, value: JSON.stringify(get().form) }).catch(() => undefined)
+  }, 400)
+}
+
+export function layersTopFirst(layers: Layer[]) {
+  return [...layers].reverse()
+}

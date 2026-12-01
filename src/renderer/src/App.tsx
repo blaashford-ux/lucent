@@ -1,0 +1,57 @@
+import { useEffect } from 'react'
+import { byId, isEnabled } from './commands'
+import { MenuBar } from './components/MenuBar'
+import { Dialogs } from './components/Dialogs'
+import { Btn } from './components/ui'
+import { useShallow } from 'zustand/react/shallow'
+import { useApp, type View } from './store'
+import { Editor } from './views/Editor'
+import { Placeholder } from './views/Placeholders'
+import { Welcome } from './views/Welcome'
+
+const NAV: { id: View; label: string }[] = [
+  { id: 'editor', label: 'Editor' },
+  { id: 'library', label: 'Library' },
+  { id: 'scenes', label: 'Scenes' },
+  { id: 'setups', label: 'Setups' },
+  { id: 'history', label: 'History' }
+]
+
+export function windowTitle(project?: string, image?: string, dirty?: boolean, busy?: boolean) {
+  if (!project) return 'Lucent'
+  const parts = [project, image].filter(Boolean).join(' / ')
+  return `${parts}${dirty ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''} - Lucent`
+}
+
+export function App() {
+  const { ready, project, doc, view, setView, dirtySinceVersion, jobs, panelsHidden } = useApp()
+  const busy = Object.values(jobs).some((j) => j.status === 'running' || j.status === 'queued')
+  const title = windowTitle(project?.name, doc?.name, dirtySinceVersion, busy)
+  useEffect(() => { document.title = title }, [title])
+  useApp(useShallow((s) => [s.undoStack.length, s.redoStack.length, s.doc, s.project, s.result])) // re-evaluate enabled state
+  if (!ready) return <div id="app" />
+  const undo = byId('edit.undo'), redo = byId('edit.redo'), exp = byId('file.export')
+  return (
+    <div id="app" className={panelsHidden ? 'hidden-panels' : ''}>
+      <div className="topbar">
+        <MenuBar />
+        <Btn title="Undo" shortcut="Ctrl+Z" disabledReason={isEnabled(undo) === true ? undefined : String(isEnabled(undo))} onClick={() => void undo.run()} style={{ marginLeft: 16 }}>Undo</Btn>
+        <Btn title="Redo" shortcut="Ctrl+Y" disabledReason={isEnabled(redo) === true ? undefined : String(isEnabled(redo))} onClick={() => void redo.run()}>Redo</Btn>
+        <span className="title" data-testid="title">{project ? `${[project.name, doc?.name].filter(Boolean).join(' / ')}${dirtySinceVersion ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''}` : 'Lucent'}</span>
+        <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))}>Export</Btn>
+      </div>
+      {!project ? (
+        <div className="body" style={{ overflow: 'auto' }}><Welcome /></div>
+      ) : (
+        <div className="body">
+          <nav className="nav" aria-label="Views">
+            {NAV.map((n) => <Btn key={n.id} on={view === n.id} onClick={() => setView(n.id)}>{n.label}</Btn>)}
+            <Btn on={view === 'settings'} onClick={() => setView('settings')} style={{ marginTop: 'auto' }}>Settings</Btn>
+          </nav>
+          {view === 'editor' ? <Editor /> : <Placeholder view={view} />}
+        </div>
+      )}
+      <Dialogs />
+    </div>
+  )
+}
