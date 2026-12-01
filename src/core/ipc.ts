@@ -29,6 +29,7 @@ export interface RunRequest {
   selection?: { w: number; h: number; data: ArrayBuffer }
   /** Markup: document-sized transparent PNG of annotations. */
   markup?: ArrayBuffer
+  scene?: SceneMeta
   /** Reference images (project-relative, "p:refs/x.png") sent after the base and style images. */
   refs?: string[]
   styleRefs?: string[]
@@ -41,6 +42,18 @@ export interface RunRequest {
   padding?: number
   colorMatch?: boolean
   styleLock?: boolean
+}
+
+export interface SceneMeta {
+  sceneId: string
+  castIds: string[]
+  names: string[]
+  passIndex: number
+  passCount: number
+  /** References in order after the base canvas and style reference. Library files ("l:") are copied into the project when queued. */
+  refs: { key: string; role: string; label: string; castId?: string; assetId?: string; assetVersion?: number }[]
+  neverChange: string[]
+  dropped: string[]
 }
 
 export interface ProjectOpenResult {
@@ -122,6 +135,7 @@ export interface IpcMap {
   'lib:image:remove': [{ imageId: string }, Asset]
   'asset:sheet': [{ assetId: string; kind: 'turnaround' | 'expressions' }, { file: string; costUsd: number; width: number; height: number; layout: { cols: number; rows: number; roles: string[]; labels: string[] } }]
   'asset:extract': [{ assetId: string; role: string; kind: 'clothing' | 'equipment'; hint: string; documentId: string; selection?: { w: number; h: number; data: ArrayBuffer } }, { asset: Asset; costUsd: number }]
+  'doc:fromAsset': [{ assetId: string; role?: string }, DocumentData]
   'lib:pick': [{ multiple?: boolean }, string[]]
   'lib:importImages': [{ type: AssetType; paths: string[] }, Asset[]]
   'setup:list': [void, SetupRecord[]]
@@ -189,7 +203,7 @@ export interface EventMap {
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'app:getState', 'app:setState', 'app:getConfig', 'app:setConfig', 'app:quit', 'app:info',
   'key:status', 'key:set', 'key:remove', 'key:check', 'dialog:folder', 'file:exists', 'export:run', 'ledger:summary', 'cap:run',
-  'lib:assets', 'lib:asset:get', 'lib:asset:create', 'lib:asset:update', 'lib:asset:duplicate', 'lib:asset:usage', 'lib:asset:delete', 'lib:image:set', 'lib:image:fromFile', 'lib:image:remove', 'lib:pick', 'lib:importImages', 'asset:sheet', 'asset:extract',
+  'lib:assets', 'lib:asset:get', 'lib:asset:create', 'lib:asset:update', 'lib:asset:duplicate', 'lib:asset:usage', 'lib:asset:delete', 'lib:image:set', 'lib:image:fromFile', 'lib:image:remove', 'doc:fromAsset', 'lib:pick', 'lib:importImages', 'asset:sheet', 'asset:extract',
   'setup:list', 'setup:save', 'setup:update', 'setup:duplicate', 'setup:delete', 'setup:materialize', 'setup:export', 'setup:importPreview', 'setup:importApply', 'project:peek', 'ref:add', 'ref:check',
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:saveVersion',

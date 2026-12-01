@@ -26,7 +26,7 @@ const RETRY_DELAYS = process.env.LUCENT_TEST === '1' ? [20, 40, 80] : [2000, 500
 export class JobQueue {
   private queue: Job[] = []
   private running = new Set<Job>()
-  constructor(private emit: Emit) {}
+  constructor(private emit: Emit, private resolveRef: (ref: string) => Promise<string> = async (r) => r) {}
 
   runningCount() {
     return this.running.size + this.queue.length
@@ -46,6 +46,8 @@ export class JobQueue {
     if (existing) return { id: existing.id } // double clicks never send twice (G3)
     const cfg = getConfig()
     const id = randomUUID()
+    // Scene references from the library are copied into the project, so the project keeps its own copy (P7)
+    const scene = req.scene ? { ...req.scene, refs: await Promise.all(req.scene.refs.map(async (r) => ({ ...r, key: await this.resolveRef(r.key) }))) } : undefined
     // Selection and markup are saved with the record, so any edit can be reproduced later (G7).
     let selectionFile: string | undefined
     let markupFile: string | undefined
@@ -56,7 +58,7 @@ export class JobQueue {
       fields: req.fields,
       request: {
         width: req.width, height: req.height, params: req.params, keeps: req.keeps,
-        selectionFile, markupFile, refs: req.refs ?? [], styleRefs: req.styleRefs ?? [], expand: req.expand, tileFill: req.tileFill, baseLayers: proj.getDoc(req.documentId).layers, baseSize: { w: proj.getDoc(req.documentId).width, h: proj.getDoc(req.documentId).height }, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
+        selectionFile, markupFile, scene, refs: req.refs ?? [], styleRefs: req.styleRefs ?? [], expand: req.expand, tileFill: req.tileFill, baseLayers: proj.getDoc(req.documentId).layers, baseSize: { w: proj.getDoc(req.documentId).width, h: proj.getDoc(req.documentId).height }, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
         estimate: estimateCost(cfg, {
           model: req.params.model, quality: req.params.quality, width: req.width, height: req.height, n: req.params.n,
           partialImages: req.params.partialImages, referenceCount: 0,

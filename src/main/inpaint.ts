@@ -7,6 +7,8 @@ import type { GenerationRecord, GenParams } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { renderDocument } from './exporter'
 import { loadRefs, refWarnings } from './refs'
+import { numberLines } from '../core/scene'
+import type { SceneMeta } from '../core/ipc'
 import { estimateShift } from '../core/align'
 import { fitLegalSize } from '../core/size'
 import { appendLedger } from './ledger'
@@ -89,7 +91,22 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
   if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
   const extra = await loadRefs(project, req as never, 1 + (styleRef ? 1 : 0))
   referenceLines.push(...extra.lines)
-  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines })
+  // Scene composer pass: the character references come numbered and with their roles; the prompt ends with never-change and no-text lines.
+  const scene = (g.request as unknown as { scene?: SceneMeta }).scene
+  let sceneImages: Buffer[] = []
+  const sceneNotes: string[] = []
+  if (scene) {
+    referenceLines.length = 0
+    const loaded: { buf: Buffer; item: SceneMeta['refs'][number] }[] = []
+    for (const item of scene.refs) {
+      try { loaded.push({ buf: await project.readFile(item.key.replace(/^p:/, '')), item }) } catch { sceneNotes.push(`Reference ${item.label} was not found and was skipped.`) }
+    }
+    const nl = numberLines(loaded.map((l) => ({ key: l.item.key, role: l.item.role, label: l.item.label, priority: 0 })), !!styleRef)
+    referenceLines.push(...nl.lines)
+    sceneImages = loaded.map((l) => l.buf)
+    if (scene.dropped.length) sceneNotes.push(`Over the 16-image limit, so these were left out: ${scene.dropped.join(', ')}.`)
+  }
+  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines, ...(scene ? { neverChange: scene.neverChange, noText: true } : {}) })
   g.prompt = built.prompt
 
   // Crop, fit to a legal size, build mask or markup at the same size.
@@ -97,7 +114,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
   const image1 = await cropped.clone().resize(fit.request.w, fit.request.h, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer()
   const images: Buffer[] = [image1]
   if (styleRef) images.push(await project.readFile(styleRef))
-  images.push(...extra.images)
+  images.push(...(scene ? sceneImages : extra.images))
 
   let maskPng: Buffer | undefined
   let markupPng: Buffer | undefined
@@ -122,7 +139,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
     ...g.request,
     fit, crop, plan: { selection: plan.selection },
     placement: { x: crop.x, y: crop.y, w: crop.w, h: crop.h },
-    warnings: refWarnings(extra),
+    warnings: [...refWarnings(extra), ...sceneNotes],
     sent: { ...req.params, size: fit.request, prompt: built.prompt, images: images.length, mask: !!maskPng, markup: !!markupPng }
   }
   // Inputs are kept next to the raw output so any edit can be reproduced.

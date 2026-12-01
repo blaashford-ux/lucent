@@ -10,6 +10,8 @@ export interface Version {
   layers: Layer[]
   /** Layers whose files are drawn at their natural size (generation patches). */
   size: { w: number; h: number }
+  /** A single reference image, scaled to fit the canvas instead of drawn at natural size. */
+  fit?: boolean
 }
 
 /** Every full-image state worth comparing: the original, the current image, and each generation result on top of what it edited. */
@@ -24,6 +26,12 @@ export function buildVersions(doc: DocumentData, jobs: Record<string, JobView>):
     const r = g.request as { baseLayers?: Layer[]; placement?: { x: number; y: number }; expandResult?: { w: number; h: number; ox: number; oy: number } }
     const er = g.mode === 'outpaint' ? r.expandResult : undefined
     const base = (r.baseLayers ?? []).map((l) => (er ? { ...l, x: l.x + er.ox, y: l.y + er.oy } : l))
+    // scene passes: the references each request used, so a result can be flipped against them
+    const sc = (g.request as { scene?: { refs: { key: string; label: string }[] } }).scene
+    sc?.refs.forEach((r, i) => {
+      if (!r.key.startsWith('p:')) return
+      out.push({ id: `${g.id}:ref:${i}`, label: `v${n + 1} reference: ${r.label}`, size, fit: true, layers: [{ id: `${g.id}-ref-${i}`, name: r.label, file: r.key.slice(2), visible: true, opacity: 1, x: 0, y: 0, width: 0, height: 0 }] })
+    })
     g.files.forEach((f, i) => {
       out.push({
         id: `${g.id}:${i}`,
@@ -46,7 +54,13 @@ export async function renderVersion(v: Version): Promise<HTMLCanvasElement> {
     if (!l.visible) continue
     const img = await loadImage(l.file)
     g.globalAlpha = l.opacity
-    g.drawImage(img, l.x, l.y, l.width || img.naturalWidth, l.height || img.naturalHeight)
+    if (v.fit) {
+      const k = Math.min(v.size.w / img.naturalWidth, v.size.h / img.naturalHeight)
+      const w = img.naturalWidth * k, h = img.naturalHeight * k
+      g.fillStyle = '#15171c'
+      g.fillRect(0, 0, v.size.w, v.size.h)
+      g.drawImage(img, (v.size.w - w) / 2, (v.size.h - h) / 2, w, h)
+    } else g.drawImage(img, l.x, l.y, l.width || img.naturalWidth, l.height || img.naturalHeight)
   }
   return c
 }

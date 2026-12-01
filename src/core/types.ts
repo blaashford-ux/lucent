@@ -38,6 +38,8 @@ export interface Layer {
   width: number
   height: number
   generationId?: string
+  /** Scene composer: the cast member this layer was generated for. */
+  castId?: string
 }
 
 export interface DocumentData {

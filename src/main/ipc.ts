@@ -29,6 +29,7 @@ import { safeName } from './fsutil'
 
 type Handlers = { [K in keyof IpcMap]: (arg: IpcMap[K][0]) => Promise<IpcMap[K][1]> | IpcMap[K][1] }
 
+const SLOTS_FIRST: Record<string, string> = { character: 'face', clothing: 'front', equipment: 'main', background: 'plate', style: 'ref_1' }
 export let jobs: JobQueue
 
 let lib: Library | null = null
@@ -62,7 +63,11 @@ const dayStart = () => {
 }
 
 export function registerIpc(getWindow: () => BrowserWindow | null) {
-  jobs = new JobQueue((channel, payload) => getWindow()?.webContents.send(channel, payload))
+  jobs = new JobQueue((channel, payload) => getWindow()?.webContents.send(channel, payload), async (ref) => {
+    if (!ref.startsWith('l:')) return ref
+    const abs = library().abs(ref.slice(2))
+    return `p:${await requireProject().saveFile('refs', basename(abs), await fs.readFile(abs))}`
+  })
 
   const h: Handlers = {
     'app:getState': () => getState(),
@@ -145,6 +150,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
     'asset:sheet': ({ assetId, kind }) => generateSheet(library(), assetId, kind, new AbortController().signal),
     'asset:extract': async ({ assetId, role, kind, hint, documentId, selection }) =>
       extractAsset(library(), requireProject(), documentId, assetId, role, kind, hint, selection ? { w: selection.w, h: selection.h, data: new Uint8Array(selection.data) } : null, new AbortController().signal),
+    'doc:fromAsset': async ({ assetId, role }) => {
+      const a = library().getAsset(assetId)
+      const image = a && (a.images.find((i) => i.role === (role ?? SLOTS_FIRST[a.type])) ?? a.images[0])
+      if (!a || !image) throw Object.assign(new Error('That asset has no image to start from.'), { code: 'ENOENT' })
+      const p = requireProject()
+      const buf = await fs.readFile(library().abs(image.file))
+      const meta = await sharp(buf).metadata()
+      const rel = await p.saveFile('images', `${safeName(a.name)}.png`, await sharp(buf).png().toBuffer())
+      const doc = p.createDoc(a.name, meta.width ?? 1024, meta.height ?? 1024)
+      doc.layers.push(await p.layerFromFile(rel, a.name))
+      p.saveDoc(doc)
+      return doc
+    },
     'lib:pick': async ({ multiple }) => {
       if (process.env.LUCENT_TEST_DIALOG_PATHS) return process.env.LUCENT_TEST_DIALOG_PATHS.split('|')
       const r = await dialog.showOpenDialog(getWindow()!, { title: 'Choose images', properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
@@ -444,6 +462,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const doc: DocumentData = p.getDoc(documentId)
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || `Result`).slice(0, 40))
       layer.generationId = g.id
+      const sc = (g.request as { scene?: { castIds: string[]; names: string[] } }).scene
+      if (sc) { layer.castId = sc.castIds.length === 1 ? sc.castIds[0] : undefined; layer.name = sc.names.join(' + ').slice(0, 40) }
       const place = (g.request as { placement?: { x: number; y: number } }).placement
       if (place) { layer.x = place.x; layer.y = place.y }
       const grown = (g.request as { expandResult?: { w: number; h: number; ox: number; oy: number } }).expandResult

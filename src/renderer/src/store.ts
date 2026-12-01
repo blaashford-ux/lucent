@@ -11,6 +11,7 @@ import { describePlan, placeOriginal, planOutpaint, windowFor, type Expand } fro
 import type { CastMember, PartName, SetupData } from '@core/setup'
 import type { ProjectOpenResult, RunRequest } from '@core/ipc'
 import { selection } from './engine/selection'
+import { areaMask, defaultArea, passRequestSize, planScenePasses, unionAreas, type Area } from '@core/scene'
 import { markup } from './engine/markup'
 import { useTools } from './tools'
 import { api, errorInfo } from './api'
@@ -179,6 +180,13 @@ interface Store {
   captureSetup: () => SetupData
   applySnapshot: (label: string, next: SetupData, unlockStyle?: boolean) => Promise<void>
   setProjectDefaults: (d: SetupData | null) => Promise<void>
+  sceneSelected: string | null
+  scene: { running: boolean; status: Record<string, { state: 'idle' | 'running' | 'done' | 'failed'; genId?: string; error?: string }> }
+  runScene: (only?: string) => Promise<void>
+  stopScene: () => Promise<void>
+  startFromPlate: (assetId: string) => Promise<void>
+  fixCharacter: (castId: string) => Promise<void>
+  sceneEstimate: () => number
   inpaintBlocker: () => string
   commitDocChange: (label: string, before: DocumentData, after: DocumentData) => void
   saveVersion: () => Promise<void>
@@ -235,7 +243,8 @@ export const useApp = create<Store>((set, get) => ({
       if (j.status === 'done') {
         void get().refreshSpend()
         const s = get()
-        if (!s.result && j.documentId === s.doc?.id && j.files.length) set({ result: { genId: j.id, index: 0 }, before: false })
+        const isScene = !!(j.request as { scene?: unknown }).scene
+        if (!isScene && !s.result && j.documentId === s.doc?.id && j.files.length) set({ result: { genId: j.id, index: 0 }, before: false })
       }
       if (j.status === 'failed' || j.status === 'cancelled') void get().refreshSpend()
     })
@@ -302,10 +311,12 @@ export const useApp = create<Store>((set, get) => ({
     if (open) set({ result: { genId: open.id, index: 0 } })
   },
   createDoc: async (name, w, h) => {
+    const prev = get().form
+    const prevDoc = get().doc
     const doc = await api.invoke('doc:create', { name, width: w, height: h })
     set({ docs: await api.invoke('doc:list', undefined) })
     await get().openDoc(doc.id)
-    get().setForm({ width: w, height: h })
+    get().setForm({ width: w, height: h, ...(prevDoc ? inheritForm(prev, prevDoc) : {}) })
   },
   importImage: async (a) => {
     try {
@@ -543,6 +554,112 @@ export const useApp = create<Store>((set, get) => ({
     new Promise<boolean>((resolve) => set({ prompt: { title, body, ...opts, resolve: (ok) => { set({ prompt: null }); resolve(ok) } } })),
   openDialog: (dialog) => set({ dialog }),
   captureSetup: () => capture(get().form, get().doc, get().appState),
+  startFromPlate: async (assetId) => {
+    const prev = get().form
+    const prevDoc = get().doc
+    const doc = await api.invoke('doc:fromAsset', { assetId })
+    set({ docs: await api.invoke('doc:list', undefined) })
+    await get().openDoc(doc.id)
+    get().setForm({ ...inheritForm(prev, prevDoc), bgAssetId: assetId })
+  },
+  sceneEstimate: () => {
+    const { form, config, doc } = get()
+    if (!doc || form.cast.members.length === 0) return 0
+    const n = form.cast.members.length
+    const groups = form.cast.mode === 'combined' || n < 2 ? [form.cast.members] : form.cast.members.map((m) => [m])
+    let sum = 0
+    for (const g of groups) {
+      const areas = g.map((m) => m.area ?? defaultArea(form.cast.members.indexOf(m), n))
+      const sz = passRequestSize(areas, doc.width, doc.height, form.padding / 100, useTools.getState().feather)
+      const f = fitLegalSize(sz.w, sz.h).request
+      sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, referenceCount: 8, promptChars: 600 })
+    }
+    return sum
+  },
+  stopScene: async () => {
+    const running = Object.values(get().scene.status).find((s) => s.state === 'running')
+    set((s) => ({ scene: { ...s.scene, running: false } }))
+    if (running?.genId) await api.invoke('gen:cancel', { id: running.genId })
+  },
+  /** Fix a failed trait with a targeted inpaint: select the character's area and attach their approved references. */
+  fixCharacter: async (castId) => {
+    const { form, doc } = get()
+    const m = form.cast.members.find((x) => x.id === castId)
+    if (!m || !doc) return
+    const assets = await api.invoke('lib:assets', {})
+    const refs = planScenePasses({ members: [m], mode: 'per-character', assets, background: '', sceneSubject: '', hasStyleRef: false })[0].refs.slice(0, 4)
+    const own = await api.invoke('setup:materialize', { parts: { keep: { chips: [], refs: refs.map((r) => r.key) } } })
+    const area = m.area ?? defaultArea(form.cast.members.indexOf(m), form.cast.members.length)
+    const mask = areaMask(area, doc.width, doc.height)
+    // The canvas view may not be mounted yet, so make sure the selection belongs to this image first.
+    if (selection.docId !== doc.id) selection.attach(doc.id, doc.width, doc.height)
+    selection.apply('Select character area', (mk) => { mk.data.set(mask.data); return { x: 0, y: 0, w: mk.w, h: mk.h } })
+    get().setForm({ mode: 'inpaint', refs: own.keep?.refs ?? [], fields: { ...form.fields, subject: `Fix ${m.name}: ` } })
+    useTools.getState().setTool('rect')
+    set({ view: 'editor' })
+  },
+  runScene: async (only) => {
+    const st = get()
+    const { doc, form, config } = st
+    if (!doc?.layers.length || form.cast.members.length === 0 || st.scene.running) return
+    const assets = await api.invoke('lib:assets', {})
+    const hasStyleRef = form.styleLock
+    const extraRefs = [
+      ...form.styleRefs.map((r) => ({ key: r, role: 'style reference. Match rendering, not content.', label: 'Style reference', priority: 0 })),
+      ...form.refs.map((r) => ({ key: r, role: 'reference. Keep these details.', label: 'Reference', priority: 0 }))
+    ]
+    const members = form.cast.members.map((m, i) => ({ ...m, area: m.area ?? defaultArea(i, form.cast.members.length) }))
+    const plan = planScenePasses({ members, mode: form.cast.mode, assets, background: form.fields.background, sceneSubject: form.fields.subject, hasStyleRef, extraRefs })
+    const todo = only ? plan.filter((p) => p.castIds.includes(only)) : plan
+    const est = get().sceneEstimate() * (todo.length / Math.max(1, plan.length))
+    const ledger = await api.invoke('ledger:summary', undefined)
+    const reasons: string[] = []
+    if (est > config.confirmAbove) reasons.push(`The estimated cost is US$${est.toFixed(2)} for ${todo.length} request${todo.length === 1 ? '' : 's'}, above your US$${config.confirmAbove.toFixed(2)} confirmation limit.`)
+    if (ledger.today + est > config.spendLimitDay) reasons.push(`Today you have spent US$${ledger.today.toFixed(2)}; this would pass your daily limit of US$${config.spendLimitDay.toFixed(2)}.`)
+    if (reasons.length && !(await get().ask('Send this scene?', reasons.join('\n'), { confirmLabel: 'Generate' }))) return
+    const sceneId = uid()
+    set({ scene: { running: true, status: only ? get().scene.status : {} } })
+    const key = (p: { castIds: string[] }) => (p.castIds.length === 1 ? p.castIds[0] : 'all')
+    for (const pass of todo) {
+      if (!get().scene.running) break
+      const k = key(pass)
+      const cur = get().doc!
+      if (only) {
+        // regenerating one character: hide its earlier layer first, as one undo step
+        const old = cur.layers.filter((l) => l.castId && pass.castIds.includes(l.castId) && l.visible)
+        if (old.length) get().mutateDoc(`Hide previous ${members.find((m) => m.id === pass.castIds[0])?.name}`, (d) => { for (const l of d.layers) if (l.castId && pass.castIds.includes(l.castId)) l.visible = false })
+      }
+      const areas = pass.castIds.map((id) => members.find((m) => m.id === id)!.area as Area)
+      const mask = areas.length === 1 ? areaMask(areas[0], cur.width, cur.height) : unionAreas(areas, cur.width, cur.height)
+      set((s) => ({ scene: { ...s.scene, status: { ...s.scene.status, [k]: { state: 'running' } } } }))
+      const { id } = await api.invoke('gen:run', {
+        clientId: uid(), documentId: cur.id, mode: 'inpaint', parentId: cur.layers.at(-1)?.generationId ?? null,
+        fields: { style: cur.styleLocked ? '' : form.fields.style, subject: pass.subject, background: pass.background }, params: { ...form.params, n: 1, partialImages: 0 },
+        width: cur.width, height: cur.height, keeps: [], selection: { w: mask.w, h: mask.h, data: mask.data.buffer.slice(0) as ArrayBuffer },
+        featherPx: useTools.getState().feather, padding: form.padding / 100, colorMatch: form.colorMatch, styleLock: form.styleLock,
+        scene: {
+          sceneId, castIds: pass.castIds, names: pass.castIds.map((c) => members.find((m) => m.id === c)!.name), passIndex: pass.index, passCount: plan.length,
+          refs: pass.refs.map((r) => ({ key: r.key, role: r.role, label: r.label, castId: r.castId, assetId: r.assetId, assetVersion: r.assetVersion })),
+          neverChange: pass.neverChange, dropped: pass.dropped.map((d) => d.label)
+        }
+      })
+      const job = await new Promise<JobView>((resolve) => {
+        const check = (s: Store) => { const j = s.jobs[id]; if (j && (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled')) { unsub(); resolve(j) } }
+        const unsub = useApp.subscribe(check)
+        check(get())
+      })
+      if (job.status !== 'done') {
+        set((s) => ({ scene: { running: false, status: { ...s.scene.status, [k]: { state: 'failed', genId: id, error: job.error?.message ?? 'Failed' } } } }))
+        return
+      }
+      const before = structuredClone(get().doc!)
+      const r = await api.invoke('gen:accept', { id, index: 0, documentId: before.id })
+      get().commitDocChange(`Scene: ${members.find((m) => m.id === pass.castIds[0])?.name}`, before, r.doc)
+      set((s) => ({ jobs: { ...s.jobs, [id]: { ...s.jobs[id], accepted: true } }, scene: { ...s.scene, status: { ...s.scene.status, [k]: { state: 'done', genId: id } } } }))
+    }
+    set((s) => ({ scene: { ...s.scene, running: false } }))
+    get().toast({ kind: 'info', text: only ? 'Character regenerated.' : 'Scene finished.' })
+  },
   setProjectDefaults: async (d) => {
     set({ projectDefaults: d, ...(get().doc ? {} : { form: d ? formFromSnapshot(DEFAULT_FORM, d) : DEFAULT_FORM }) })
     if (get().project) await api.invoke('kv:set', { key: 'defaults', value: d ? JSON.stringify(d) : '' })
@@ -570,6 +687,8 @@ export const useApp = create<Store>((set, get) => ({
   setCompare: (p) => set((s) => ({ compare: { ...s.compare, ...p } })),
   focusGen: null,
   projectDefaults: null,
+  sceneSelected: null,
+  scene: { running: false, status: {} },
   setupsVersion: 0,
   loadedSetup: null,
   saveOnly: null,
@@ -712,4 +831,15 @@ export function outpaintSummary(doc: DocumentData | null, form: FormState) {
   if (!doc) return null
   const plan = planOutpaint(doc.width, doc.height, form.expand, { maxFill: form.tile })
   return { plan, text: describePlan(plan) }
+}
+
+
+/** A new image carries over the working set: cast, references, settings and style text. The prompt text starts fresh. */
+function inheritForm(prev: FormState, prevDoc: DocumentData | null): Partial<FormState> {
+  if (!prevDoc) return {}
+  const style = prevDoc.styleLocked ? prevDoc.style : prev.fields.style
+  return {
+    cast: prev.cast, refs: prev.refs, styleRefs: prev.styleRefs, keeps: prev.keeps, preset: prev.preset, params: prev.params, padding: prev.padding,
+    colorMatch: prev.colorMatch, styleLock: prev.styleLock, bgAssetId: prev.bgAssetId, tile: prev.tile, fields: { style, subject: '', background: '' }
+  }
 }
