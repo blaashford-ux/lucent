@@ -57,7 +57,7 @@ test('[E3] every list and panel has an empty state that says the next action', a
   await expect(page.getByTestId('history-strip')).toContainText('Every generation for this image appears here')
   await nav(page, 'Library'); await expect(page.getByTestId('view-library')).toContainText('No characters yet'); await expect(page.getByTestId('view-library')).toContainText('Create one, or import images')
   await page.getByRole('button', { name: 'Clothing', exact: true }).click(); await expect(page.getByTestId('view-library')).toContainText('No clothing yet')
-  await nav(page, 'Scenes'); await expect(page.getByTestId('scene-empty')).toContainText('No characters yet. Add one from the library'); await expect(page.getByTestId('scene-no-canvas')).toContainText('Start from a background plate')
+  await nav(page, 'Scenes'); await expect(page.getByTestId('scene-empty')).toContainText('No characters yet. Add one from the library'); await expect(page.getByTestId('scene-no-canvas')).toContainText('Generate a background')
   await nav(page, 'Setups'); await expect(page.getByTestId('view-setups')).toContainText('No saved setups yet'); await expect(page.getByTestId('view-setups')).toContainText('Save one from the Editor')
   await nav(page, 'History'); await expect(page.getByTestId('view-history')).toContainText('Nothing in History yet')
   await nav(page, 'Settings'); await expect(page.getByTestId('view-settings')).toContainText('Nothing spent yet')
@@ -133,7 +133,7 @@ test('[E6][A4] destructive actions are undoable or ask first; area colours and n
   await page.getByRole('button', { name: /Use “Plate” as the canvas/ }).click()
   for (const n of ['One', 'Two']) { await page.getByRole('button', { name: 'Add character' }).click(); await page.getByRole('button', { name: `Add ${n}` }).click() }
   const cards = await page.getByTestId('scene-member').evaluateAll((els) => els.map((e) => ({ colour: getComputedStyle(e).borderTopColor, text: e.textContent!.trim().slice(0, 12) })))
-  const areas = await page.getByTestId('scene-area').evaluateAll((els) => els.map((e) => ({ colour: (e.querySelector('ellipse') as SVGElement).getAttribute('stroke'), label: e.querySelector('text')!.textContent })))
+  const areas = await page.getByTestId('scene-area').evaluateAll((els) => els.map((e) => ({ colour: (e.querySelector('rect') as SVGElement).getAttribute('stroke'), label: e.querySelector('text')!.textContent })))
   expect(areas.map((a) => a.label)).toEqual(['1', '2'])
   expect(cards[0].text).toContain('1. One'); expect(cards[1].text).toContain('2. Two')
   const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})` }

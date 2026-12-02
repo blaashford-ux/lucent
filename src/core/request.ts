@@ -16,6 +16,7 @@ export interface BuildArgs {
   continuation?: boolean
   side?: { where: string; text: string }
   noText?: boolean
+  placeFigures?: boolean
 }
 
 export interface BuiltRequest {
@@ -37,7 +38,8 @@ export function buildRequest(a: BuildArgs): BuiltRequest {
     neverChange: a.neverChange,
     continuation: a.continuation,
     side: a.side,
-    noText: a.noText
+    noText: a.noText,
+    placeFigures: a.placeFigures
   })
   return { prompt, fit, params: a.params }
 }

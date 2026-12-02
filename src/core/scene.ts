@@ -141,7 +141,7 @@ export function numberLines(refs: RefItem[], hasStyleRef: boolean): NumberedLine
 export function assemblePassPrompt(pass: ScenePass, style: string, hasStyleRef: boolean): string {
   return assemblePrompt({
     style, subject: pass.subject, background: pass.background, isEdit: true,
-    referenceLines: numberLines(pass.refs, hasStyleRef).lines, neverChange: pass.neverChange, noText: true
+    referenceLines: numberLines(pass.refs, hasStyleRef).lines, neverChange: pass.neverChange, noText: true, placeFigures: true
   })
 }
 
@@ -152,20 +152,39 @@ export const AREA_COLOURS = ['#7fb4ff', '#ffb454', '#7fd9a0', '#d98fff', '#ff7b7
 
 /** Spread default areas across the canvas so new characters do not start on top of each other. */
 export function defaultArea(index: number, count: number): Area {
-  const w = Math.min(0.36, 0.9 / Math.max(1, count)), h = 0.7
+  // Tall enough for a standing figure, head to feet.
+  const w = Math.min(0.5, 0.94 / Math.max(1, count)), h = 0.94
   const total = w * count
   const start = (1 - total) / 2
-  return { x: start + index * w, y: 0.2, w, h }
+  return { x: start + index * w, y: 0.04, w, h }
 }
 
-/** Ellipse mask for an area, at document resolution. */
+/** Rounded-rectangle mask for an area, at document resolution. Corners stay in, so heads, feet and elbows are not clipped. */
 export function areaMask(area: Area, docW: number, docH: number): Mask {
   const m = createMask(docW, docH)
-  const cx = (area.x + area.w / 2) * docW, cy = (area.y + area.h / 2) * docH
-  const rx = (area.w * docW) / 2, ry = (area.h * docH) / 2
-  const pts = Array.from({ length: 72 }, (_, i) => ({ x: cx + rx * Math.cos((i / 72) * Math.PI * 2), y: cy + ry * Math.sin((i / 72) * Math.PI * 2) }))
+  const x0 = area.x * docW, y0 = area.y * docH, w = area.w * docW, h = area.h * docH
+  const r = Math.min(w, h) * 0.12
+  const corners: [number, number, number][] = [[x0 + w - r, y0 + r, -0.25], [x0 + w - r, y0 + h - r, 0], [x0 + r, y0 + h - r, 0.25], [x0 + r, y0 + r, 0.5]]
+  const pts = corners.flatMap(([cx, cy, turn]) => Array.from({ length: 9 }, (_, i) => {
+    const t = (turn + i / 32) * Math.PI * 2
+    return { x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) }
+  }))
   fillPolygon(m, pts)
   return m
+}
+
+/** Room a generated character gets beyond the painted area, as a fraction of the area on each side. */
+export const SCENE_MARGIN = 0.08
+
+export function growArea(a: Area, by = SCENE_MARGIN): Area {
+  const x = Math.max(0, a.x - a.w * by), y = Math.max(0, a.y - a.h * by)
+  return { x, y, w: Math.min(1, a.x + a.w * (1 + by)) - x, h: Math.min(1, a.y + a.h * (1 + by)) - y }
+}
+
+/** Edge fade for a scene pass: at least the user's feather, and wider on large areas so the join does not show. */
+export function sceneFeather(areas: Area[], docW: number, docH: number, userPx: number): number {
+  const side = Math.min(...areas.map((a) => Math.min(a.w * docW, a.h * docH)))
+  return Math.max(userPx, Math.round(side * 0.04))
 }
 
 export function unionAreas(areas: Area[], docW: number, docH: number): Mask {

@@ -15,6 +15,7 @@ import type { AppConfig } from './config'
 import type { Expand } from './outpaint'
 import type { Asset, AssetType } from './library'
 import type { SetupData, SetupRecord } from './setup'
+import type { UpdateState } from './updates'
 
 export interface RunRequest {
   /** Client-generated id; the same id is never queued twice (G3). */
@@ -58,6 +59,20 @@ export interface SceneMeta {
   refs: { key: string; role: string; label: string; castId?: string; assetId?: string; assetVersion?: number }[]
   neverChange: string[]
   dropped: string[]
+}
+
+/** Where a picture in the project comes from: an image (flattened as it looks now) or a project file. */
+export type ImageSource = { documentId: string } | { rel: string }
+
+export interface ProjectImage {
+  id: string
+  kind: 'image' | 'result' | 'reference'
+  label: string
+  source: ImageSource
+  width: number
+  height: number
+  /** Small data: URL for lists. */
+  thumb: string
 }
 
 export interface ProjectOpenResult {
@@ -197,6 +212,15 @@ export interface IpcMap {
   'kv:set': [{ key: string; value: string }, void]
   'spend:today': [void, number]
   'spend:total': [void, number]
+
+  'project:images': [void, ProjectImage[]]
+  'ref:fromProject': [{ source: ImageSource; name: string }, { rel: string }]
+  'doc:fromProjectImage': [{ source: ImageSource; name: string }, DocumentData]
+
+  'update:status': [void, UpdateState]
+  'update:check': [void, UpdateState]
+  'update:download': [void, UpdateState]
+  'update:install': [void, UpdateState]
 }
 
 export interface EventMap {
@@ -205,6 +229,7 @@ export interface EventMap {
   'job:error': { id: string; error: ErrorInfo }
   'menu:command': { id: string }
   'app:before-close': void
+  'update:state': UpdateState
 }
 
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
@@ -216,9 +241,10 @@ export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:backup', 'project:exportAll', 'project:saveVersion',
   'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',
   'gen:run', 'gen:cancel', 'gen:remove', 'gen:accept', 'gen:discard', 'gen:list', 'gen:get', 'gen:favourite', 'gen:delete', 'doc:branch', 'doc:mergeDown', 'doc:flatten', 'doc:delete', 'doc:rename', 'file:read', 'layer:replacePixels',
-  'spend:today', 'spend:total', 'kv:get', 'kv:set'
+  'spend:today', 'spend:total', 'kv:get', 'kv:set',
+  'project:images', 'ref:fromProject', 'doc:fromProjectImage', 'update:status', 'update:check', 'update:download', 'update:install'
 ]
-export const EVENT_CHANNELS: (keyof EventMap)[] = ['job:update', 'job:partial', 'job:error', 'menu:command', 'app:before-close']
+export const EVENT_CHANNELS: (keyof EventMap)[] = ['job:update', 'job:partial', 'job:error', 'menu:command', 'app:before-close', 'update:state']
 
 export interface LucentApi {
   invoke<K extends keyof IpcMap>(channel: K, arg: IpcMap[K][0]): Promise<IpcMap[K][1]>

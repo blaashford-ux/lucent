@@ -107,7 +107,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
     sceneImages = loaded.map((l) => l.buf)
     if (scene.dropped.length) sceneNotes.push(`Over the 16-image limit, so these were left out: ${scene.dropped.join(', ')}.`)
   }
-  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines, ...(scene ? { neverChange: scene.neverChange, noText: true } : {}) })
+  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, params: req.params, width: crop.w, height: crop.h, referenceLines, ...(scene ? { neverChange: scene.neverChange, noText: true, placeFigures: true } : {}) })
   g.prompt = built.prompt
 
   // Crop, fit to a legal size, build mask or markup at the same size.

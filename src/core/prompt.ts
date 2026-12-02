@@ -16,6 +16,8 @@ export interface PromptInput extends PromptFields {
   /** Subject/background fallback wording when fields are empty. */
   isEdit?: boolean
   noText?: boolean
+  /** Scene pass: a figure is being placed into an existing picture. */
+  placeFigures?: boolean
   /** Outpaint: with no subject or background the model continues the scene naturally. */
   continuation?: boolean
   /** Outpaint: what this pass should show in the new area ("more sky"), and which side of the picture it is on. */
@@ -25,6 +27,12 @@ export interface PromptInput extends PromptFields {
 /** Outpaint: the model tends to copy the subject it can see into the empty area. This line is sent with every pass. */
 export const NO_REPEAT_LINE =
   'Do not repeat, copy, duplicate or tile any person, character, creature or object that is already visible, and do not add a second copy of the picture. Only finish a subject that is cut off by the edge of the visible image; otherwise fill the new area with the surrounding scenery.'
+
+/** Scene passes: keep the figure whole and make it belong to the picture. Sent with every pass. */
+export const PLACE_FIGURE_LINES = [
+  'Fit each whole figure inside the masked area, head to feet, with a small margin. Do not crop the head, hands or feet; draw the figure smaller if needed.',
+  'Blend the figure into the base canvas: match its perspective, scale, light direction, colour and focus, add contact shadows where it touches the ground, and leave no outline, halo or visible edge. Keep the surrounding scenery continuous.'
+]
 
 /**
  * Joins the three UI fields into one prompt string. The style text is inserted
@@ -49,6 +57,7 @@ export function assemblePrompt(p: PromptInput): string {
     const line = KEEP_LINES[k.toLowerCase()]
     if (line) lines.push(line)
   }
+  if (p.placeFigures) lines.push(...PLACE_FIGURE_LINES)
   if (p.neverChange?.length) lines.push(`Do not change: ${p.neverChange.join(', ')}.`)
   if (p.noText) lines.push('No text or watermarks.')
   return lines.join('\n')

@@ -99,6 +99,7 @@ export const commands: Command[] = [
   { id: 'view.fit', label: 'Fit to window', menu: 'View', shortcut: '2 or Ctrl+0', keys: ['2', 'ctrl+0'], enabled: needDoc, run: () => S().fitView() },
   { id: 'view.hidePanels', label: 'Hide or show panels', menu: 'View', shortcut: 'Tab', keys: ['tab'], separatorBefore: true, run: () => useApp.setState((s) => ({ panelsHidden: !s.panelsHidden })) },
   { id: 'view.resetLayout', label: 'Reset layout', menu: 'View', run: () => S().patchAppState({ panels: { layers: 180, right: 320, tools: 108, history: 96 }, collapsed: {} }) },
+  { id: 'view.images', label: 'Project images', menu: 'View', enabled: needProject, run: () => S().setView('images') },
   { id: 'view.shortcuts', label: 'Keyboard shortcuts', menu: 'View', shortcut: 'F1', keys: ['f1'], run: () => S().openDialog('shortcuts') },
 
   { id: 'image.canvasSize', label: 'Canvas size…', menu: 'Image', enabled: needDoc, run: () => S().openDialog('canvasSize') },
@@ -106,6 +107,7 @@ export const commands: Command[] = [
   { id: 'image.compare', label: 'Compare versions…', menu: 'Image', enabled: needDoc, run: () => S().setCompare({ open: true, a: 'original', b: 'current' }) },
 
   { id: 'help.shortcuts', label: 'Keyboard shortcuts', menu: 'Help', shortcut: 'F1', run: () => S().openDialog('shortcuts') },
+  { id: 'help.updates', label: 'Check for updates…', menu: 'Help', run: () => S().checkForUpdates() },
   { id: 'help.about', label: 'About Lucent', menu: 'Help', run: () => S().openDialog('about') },
 
   { id: 'gen.run', label: 'Generate', shortcut: 'Ctrl+Enter', keys: ['ctrl+enter'], enabled: needDoc, run: () => S().run() },

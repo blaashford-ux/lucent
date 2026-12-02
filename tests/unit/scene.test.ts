@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset, AssetImage, AssetType } from '@core/library'
-import { areaMask, assemblePassPrompt, defaultArea, memberRefs, memberSubject, numberLines, passRequestSize, planScenePasses } from '@core/scene'
+import { areaMask, assemblePassPrompt, defaultArea, growArea, sceneFeather, memberRefs, memberSubject, numberLines, passRequestSize, planScenePasses } from '@core/scene'
 import { bounds } from '@core/mask'
 import type { CastMember } from '@core/setup'
 
@@ -109,13 +109,28 @@ describe('areas', () => {
     const a = defaultArea(0, 2), b = defaultArea(1, 2)
     expect(a.x + a.w).toBeLessThanOrEqual(b.x + 1e-9)
   })
-  it('an area makes an ellipse mask inside its box', () => {
+  it('an area makes a rounded-rectangle mask inside its box', () => {
     const m = areaMask({ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, 400, 200)
     const b = bounds(m)!
     expect(b.x).toBeGreaterThanOrEqual(99); expect(b.x).toBeLessThanOrEqual(101)
     expect(b.w).toBeGreaterThanOrEqual(198); expect(b.w).toBeLessThanOrEqual(202)
     expect(m.data[100 * 400 + 200]).toBe(255) // centre
-    expect(m.data[55 * 400 + 105]).toBe(0) // box corner is outside an ellipse
+    expect(m.data[55 * 400 + 105]).toBe(255) // near a corner is kept, so heads and feet are not clipped
+    expect(m.data[50 * 400 + 100]).toBe(0) // the very corner is rounded off
+  })
+  it('gives a figure room beyond the painted area without leaving the canvas', () => {
+    const g = growArea({ x: 0.4, y: 0.04, w: 0.2, h: 0.94 })
+    expect(g.x).toBeCloseTo(0.384); expect(g.w).toBeCloseTo(0.232)
+    expect(g.y).toBeGreaterThanOrEqual(0); expect(g.y + g.h).toBeLessThanOrEqual(1)
+  })
+  it('the default area is tall enough for a standing figure', () => expect(defaultArea(0, 1).h).toBeGreaterThan(0.9))
+  it('widens the edge fade on large areas but never narrows the chosen feather', () => {
+    expect(sceneFeather([{ x: 0, y: 0, w: 0.5, h: 1 }], 2000, 1000, 12)).toBe(40)
+    expect(sceneFeather([{ x: 0, y: 0, w: 0.1, h: 0.1 }], 1000, 1000, 12)).toBe(12)
+  })
+  it('every pass asks for the whole figure, blended into the picture', () => {
+    const [p] = planScenePasses({ members: [], mode: 'combined', assets: [], background: '', sceneSubject: 'x', hasStyleRef: false })
+    expect(assemblePassPrompt(p, '', false)).toMatch(/head to feet[\s\S]*contact shadows/)
   })
   it('estimates the crop each pass would send', () => {
     const s = passRequestSize([{ x: 0.4, y: 0.2, w: 0.2, h: 0.6 }], 2000, 1000)

@@ -15,9 +15,12 @@ import { Setups } from './views/Setups'
 import { Library } from './views/Library'
 import { Scenes } from './views/Scenes'
 import { Welcome } from './views/Welcome'
+import { Images } from './views/Images'
+import { UpdateBar } from './components/UpdateBar'
 
 const NAV: { id: View; label: string }[] = [
   { id: 'editor', label: 'Editor' },
+  { id: 'images', label: 'Images' },
   { id: 'library', label: 'Library' },
   { id: 'scenes', label: 'Scenes' },
   { id: 'setups', label: 'Setups' },
@@ -51,6 +54,7 @@ export function App() {
         <span className="title" data-testid="title">{project ? `${[project.name, doc?.name].filter(Boolean).join(' / ')}${dirtySinceVersion ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''}` : 'Lucent'}</span>
         <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))} onClick={() => void exp.run()}>Export</Btn>
       </div>
+      <UpdateBar />
       {!project ? (
         <div className="body" style={{ overflow: 'auto' }}><Welcome /></div>
       ) : (
@@ -59,7 +63,7 @@ export function App() {
             {NAV.map((n) => <Btn key={n.id} on={view === n.id} onClick={() => setView(n.id)}>{n.label}</Btn>)}
             <Btn on={view === 'settings'} onClick={() => setView('settings')} style={{ marginTop: 'auto' }}>Settings</Btn>
           </nav>
-          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : view === 'costs' ? <Costs /> : view === 'setups' ? <Setups /> : view === 'library' ? <Library /> : view === 'scenes' ? <Scenes /> : <Placeholder view={view} />}
+          {view === 'editor' ? <Editor /> : view === 'images' ? <Images /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : view === 'costs' ? <Costs /> : view === 'setups' ? <Setups /> : view === 'library' ? <Library /> : view === 'scenes' ? <Scenes /> : <Placeholder view={view} />}
         </div>
       )}
       <Dialogs />

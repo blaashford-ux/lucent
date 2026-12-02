@@ -14,6 +14,11 @@ asarUnpack:
   - "**/node_modules/@img/**"
   - "**/node_modules/better-sqlite3/**"
 npmRebuild: false
+# Where the installed app looks for updates. Releases are still uploaded by hand (package never publishes).
+publish:
+  provider: github
+  owner: blaashford-ux
+  repo: lucent
 win:
   target:
     - target: nsis

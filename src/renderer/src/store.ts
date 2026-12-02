@@ -10,9 +10,10 @@ import { planInpaintFromBounds } from '@core/composite'
 import { fitLegalSize } from '@core/size'
 import { describePlan, placeOriginal, planOutpaint, windowFor, type Expand } from '@core/outpaint'
 import type { CastMember, PartName, SetupData } from '@core/setup'
-import type { ProjectOpenResult, RunRequest } from '@core/ipc'
+import type { ProjectImage, ProjectOpenResult, RunRequest } from '@core/ipc'
+import type { UpdateState } from '@core/updates'
 import { selection } from './engine/selection'
-import { areaMask, defaultArea, passRequestSize, planScenePasses, unionAreas, type Area } from '@core/scene'
+import { areaMask, defaultArea, growArea, passRequestSize, planScenePasses, sceneFeather, unionAreas, type Area } from '@core/scene'
 import { markup } from './engine/markup'
 import { useTools } from './tools'
 import { api, errorInfo } from './api'
@@ -23,7 +24,7 @@ const REF_MP = 0.8
 /** Reference images a scene pass sends: the canvas, a few views per character, and a style image at most. */
 const groupRefs = (characters: number) => 1 + characters * 3
 
-export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'costs' | 'settings'
+export type View = 'editor' | 'images' | 'library' | 'scenes' | 'setups' | 'history' | 'costs' | 'settings'
 
 export interface FormState {
   mode: EditMode
@@ -201,6 +202,14 @@ interface Store {
   stopScene: () => Promise<void>
   startFromPlate: (assetId: string) => Promise<void>
   fixCharacter: (castId: string) => Promise<void>
+  /** Copy a picture from the project into a new image and compose on it. */
+  canvasFromProject: (img: ProjectImage) => Promise<void>
+  importCanvas: (path: string) => Promise<void>
+  generateCanvas: (name: string, w: number, h: number, background: string) => Promise<void>
+  addProjectReference: (img: ProjectImage) => Promise<void>
+  update: UpdateState
+  updateHidden: boolean
+  checkForUpdates: () => Promise<void>
   sceneEstimate: () => number
   inpaintBlocker: () => string
   commitDocChange: (label: string, before: DocumentData, after: DocumentData) => void
@@ -269,6 +278,8 @@ export const useApp = create<Store>((set, get) => ({
       if (j.status === 'failed' || j.status === 'cancelled') void get().refreshSpend()
       if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') { const sg = sigOf.get(j.id); if (sg) { pendingSigs.delete(sg); sigOf.delete(j.id) } }
     })
+    api.on('update:state', (update) => set({ update, updateHidden: false }))
+    void api.invoke('update:status', undefined).then((update) => set({ update }))
     api.on('job:partial', (p) => set((s) => (s.jobs[p.id] ? { jobs: { ...s.jobs, [p.id]: { ...s.jobs[p.id], partial: p.dataUrl } } } : s)))
     api.on('job:error', ({ id, error }) => {
       if (error.code === 'cancelled') return
@@ -624,6 +635,60 @@ export const useApp = create<Store>((set, get) => ({
     await get().openDoc(doc.id)
     get().setForm({ ...inheritForm(prev, prevDoc), bgAssetId: assetId })
   },
+  update: { state: 'idle' },
+  updateHidden: false,
+  checkForUpdates: async () => {
+    const u = await api.invoke('update:check', undefined)
+    set({ update: u, updateHidden: false })
+    if (u.state === 'current') get().toast({ kind: 'info', text: 'Lucent is up to date.' })
+    else if (u.state === 'unsupported' || u.state === 'error') get().toast({ kind: 'info', text: u.message })
+  },
+  canvasFromProject: async (img) => {
+    await onNewCanvas(get, () => api.invoke('doc:fromProjectImage', { source: img.source, name: `${img.label.replace(/:.*$/, '')} scene` }))
+  },
+  importCanvas: async (path) => {
+    await onNewCanvas(get, () => api.invoke('doc:importImage', { name: 'image', path }))
+  },
+  generateCanvas: async (name, w, h, background) => {
+    const { form, config, scene } = get()
+    if (scene.running) return
+    const size = fitLegalSize(w, h).request
+    const est = estimateCost(config, { model: form.params.model, quality: form.params.quality, width: size.w, height: size.h, n: 1, partialImages: 0, inputImageMP: 0, promptChars: form.fields.style.length + background.length })
+    if (!(await confirmSpend(get, est, 'Generate this background?'))) return
+    try {
+      get().setForm({ fields: { ...form.fields, background } })
+      if (!(await onNewCanvas(get, () => api.invoke('doc:create', { name, width: w, height: h })))) return
+      set({ scene: { running: true, status: {} } })
+      const doc = get().doc!
+      const { id } = await api.invoke('gen:run', {
+        clientId: uid(), documentId: doc.id, mode: 'new', parentId: null, keeps: [], width: w, height: h, styleRefs: get().form.styleRefs,
+        fields: { style: get().form.fields.style, subject: 'An empty setting with no people or characters, with clear room in the foreground for figures to be added later.', background },
+        params: { ...get().form.params, n: 1, partialImages: 0 }
+      })
+      const job = await jobDone(id)
+      if (job.status !== 'done') return
+      const r = await api.invoke('gen:accept', { id, index: 0, documentId: doc.id })
+      get().commitDocChange('Generate background', structuredClone(get().doc!), r.doc)
+      set((s) => ({ result: null, docs: s.docs, jobs: { ...s.jobs, [id]: { ...s.jobs[id], accepted: true } } }))
+      set({ docs: await api.invoke('doc:list', undefined) })
+    } catch (e) {
+      get().toast({ kind: 'error', text: errorInfo(e).message, error: errorInfo(e) })
+    } finally {
+      set((s) => ({ scene: { ...s.scene, running: false } }))
+    }
+  },
+  addProjectReference: async (img) => {
+    const { doc, form } = get()
+    if (!doc) return
+    if (form.refs.length + form.styleRefs.length >= 16) { get().toast({ kind: 'info', text: 'The limit is 16 reference images per request.' }); return }
+    try {
+      const r = await api.invoke('ref:fromProject', { source: img.source, name: img.label })
+      get().setForm({ refs: [...get().form.refs, `p:${r.rel}`] })
+      get().toast({ kind: 'info', text: `Added “${img.label}” to the references of “${doc.name}”.` })
+    } catch (e) {
+      get().toast({ kind: 'error', text: errorInfo(e).message, error: errorInfo(e) })
+    }
+  },
   sceneEstimate: () => {
     const { form, config, doc } = get()
     if (!doc || form.cast.members.length === 0) return 0
@@ -631,7 +696,7 @@ export const useApp = create<Store>((set, get) => ({
     const groups = form.cast.mode === 'combined' || n < 2 ? [form.cast.members] : form.cast.members.map((m) => [m])
     let sum = 0
     for (const g of groups) {
-      const areas = g.map((m) => m.area ?? defaultArea(form.cast.members.indexOf(m), n))
+      const areas = g.map((m) => growArea(m.area ?? defaultArea(form.cast.members.indexOf(m), n)))
       const sz = passRequestSize(areas, doc.width, doc.height, form.padding / 100, useTools.getState().feather)
       const f = fitLegalSize(sz.w, sz.h).request
       sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, inputImageMP: (f.w * f.h) / 1_000_000 + REF_MP * Math.min(16, groupRefs(g.length)), promptChars: 600 })
@@ -686,30 +751,29 @@ export const useApp = create<Store>((set, get) => ({
       if (!get().scene.running) break
       const k = key(pass)
       const cur = get().doc!
-      if (only) {
-        // regenerating one character: hide its earlier layer first, as one undo step
+      {
+        // generating a character again: hide its earlier layer first, as one undo step, so attempts do not stack up
         const old = cur.layers.filter((l) => l.castId && pass.castIds.includes(l.castId) && l.visible)
         if (old.length) get().mutateDoc(`Hide previous ${members.find((m) => m.id === pass.castIds[0])?.name}`, (d) => { for (const l of d.layers) if (l.castId && pass.castIds.includes(l.castId)) l.visible = false })
       }
-      const areas = pass.castIds.map((id) => members.find((m) => m.id === id)!.area as Area)
+      // a margin beyond the painted area, so a figure that runs slightly over is kept rather than cut off
+      const areas = pass.castIds.map((id) => growArea(members.find((m) => m.id === id)!.area as Area))
       const mask = areas.length === 1 ? areaMask(areas[0], cur.width, cur.height) : unionAreas(areas, cur.width, cur.height)
+      // an image still hidden under this character's old layer must not be sent: save the hide first
+      await get().flush()
       set((s) => ({ scene: { ...s.scene, status: { ...s.scene.status, [k]: { state: 'running' } } } }))
       const { id } = await api.invoke('gen:run', {
         clientId: uid(), documentId: cur.id, mode: 'inpaint', parentId: cur.layers.at(-1)?.generationId ?? null,
         fields: { style: cur.styleLocked ? '' : form.fields.style, subject: pass.subject, background: pass.background }, params: { ...form.params, n: 1, partialImages: 0 },
         width: cur.width, height: cur.height, keeps: [], selection: { w: mask.w, h: mask.h, data: mask.data.buffer.slice(0) as ArrayBuffer },
-        featherPx: useTools.getState().feather, padding: form.padding / 100, colorMatch: form.colorMatch, styleLock: form.styleLock,
+        featherPx: sceneFeather(areas, cur.width, cur.height, useTools.getState().feather), padding: form.padding / 100, colorMatch: form.colorMatch, styleLock: form.styleLock,
         scene: {
           sceneId, castIds: pass.castIds, names: pass.castIds.map((c) => members.find((m) => m.id === c)!.name), passIndex: pass.index, passCount: plan.length,
           refs: pass.refs.map((r) => ({ key: r.key, role: r.role, label: r.label, castId: r.castId, assetId: r.assetId, assetVersion: r.assetVersion })),
           neverChange: pass.neverChange, dropped: pass.dropped.map((d) => d.label)
         }
       })
-      const job = await new Promise<JobView>((resolve) => {
-        const check = (s: Store) => { const j = s.jobs[id]; if (j && (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled')) { unsub(); resolve(j) } }
-        const unsub = useApp.subscribe(check)
-        check(get())
-      })
+      const job = await jobDone(id)
       if (job.status !== 'done') {
         set((s) => ({ scene: { running: false, status: { ...s.scene.status, [k]: { state: 'failed', genId: id, error: job.error?.message ?? 'Failed' } } } }))
         return
@@ -856,6 +920,43 @@ export const useApp = create<Store>((set, get) => ({
     try { set({ projectSpent: (await api.invoke('cost:project', undefined)).spent }) } catch { /* no project open */ }
   }
 }))
+
+function jobDone(id: string): Promise<JobView> {
+  return new Promise((resolve) => {
+    let unsub = () => {}
+    const check = (s: Store) => { const j = s.jobs[id]; if (j && (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled')) { unsub(); resolve(j) } }
+    unsub = useApp.subscribe(check)
+    check(useApp.getState())
+  })
+}
+
+async function confirmSpend(get: () => Store, est: number, title: string): Promise<boolean> {
+  const { config } = get()
+  const ledger = await api.invoke('ledger:summary', undefined)
+  const reasons: string[] = []
+  if (est > config.confirmAbove) reasons.push(`The estimated cost is US$${est.toFixed(2)}, above your US$${config.confirmAbove.toFixed(2)} confirmation limit.`)
+  if (est > config.spendLimitJob) reasons.push(`That is over your per-job limit of US$${config.spendLimitJob.toFixed(2)}.`)
+  if (ledger.today + est > config.spendLimitDay) reasons.push(`Today you have spent US$${ledger.today.toFixed(2)}; this would pass your daily limit of US$${config.spendLimitDay.toFixed(2)}.`)
+  return !reasons.length || get().ask(title, reasons.join('\n'), { confirmLabel: 'Generate' })
+}
+
+/** Open a newly made image as the scene canvas, keeping the cast and the scene's text. False if the user stayed put. */
+async function onNewCanvas(get: () => Store, make: () => Promise<DocumentData>): Promise<boolean> {
+  if (!(await get().confirmLeaveResult())) return false
+  const prev = get().form
+  const prevDoc = get().doc
+  try {
+    const doc = await make()
+    useApp.setState({ docs: await api.invoke('doc:list', undefined) })
+    await get().openDoc(doc.id)
+    get().setForm({ ...(prevDoc ? inheritForm(prev, prevDoc) : { cast: prev.cast, refs: prev.refs, styleRefs: prev.styleRefs }), fields: { style: prevDoc?.styleLocked ? prevDoc.style : prev.fields.style, subject: prev.fields.subject, background: prev.fields.background } })
+    useApp.setState({ view: 'scenes', scene: { running: false, status: {} } })
+    return true
+  } catch (e) {
+    get().toast({ kind: 'error', text: `Could not use that picture. ${errorInfo(e).details || errorInfo(e).message}` })
+    return false
+  }
+}
 
 function scheduleSave(get: () => Store) {
   if (saveTimer) clearTimeout(saveTimer)

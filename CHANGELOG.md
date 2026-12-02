@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 - 2026-12-03
+
+- Updates from GitHub releases: the installed app looks shortly after start (and from Help > Check for updates), then downloads and installs only when you click. Versions up to 0.2.0 have no updater, so install the next one by hand once.
+- Scene composer: "Change canvas" can generate a background at a chosen size, copy a picture from the project, import a file or use a library plate, and "Canvas size" is there too.
+- Scene characters are cut off less and blend better: taller rounded-rectangle areas, an 8% margin and wider edge fade, and prompt lines asking for the whole figure with matching light and shadows. Generating again hides the previous attempt.
+- New Images view, and "From project" pickers, to use any picture in the project as a reference or a scene canvas.
+
+Not verified: how a real model fills the new scene areas (mock provider only), and the install step of an update (check and download were run against the published 0.2.0).
+
 ## 0.2.0 - 2026-12-02
 
 - Outpaint no longer repeats the subjects: no whole-picture style reference is sent, each pass sees 512 px of real picture, passes are at most 640 px deep, and every pass says where the new area is and not to repeat what is visible. Each new edge can have its own text.

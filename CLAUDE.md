@@ -80,6 +80,9 @@ On Windows, run tests from a path with a capital drive letter (`S:\...`, not `s:
 UX report (drop `xvfb-run -a` on Windows): `xvfb-run -a npx playwright test --reporter=json > report.json`, then `node scripts/ux-check.mjs report.json`
 rewrites `docs/UX-CHECK.md` from the tagged tests (`[W1]` and so on in test titles). Nothing is marked pass unrun.
 
+Releases: bump the version, `npm run package`, then attach the installer, its `.blockmap` and `latest.yml` from `release/` to a GitHub
+release tagged `v<version>`. Installed apps update from these; without `latest.yml` they do not see the release.
+
 Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LUCENT_USER_DATA`, `LUCENT_PROJECTS_DIR`,
 `LUCENT_OPENAI_BASE_URL` (a local stub), `LUCENT_MOCK_DELAY`, and `LUCENT_TEST_DIALOG_*` overrides for the system file dialogs.
 

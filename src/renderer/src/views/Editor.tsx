@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ProjectImagePicker } from '../components/ProjectImages'
 import { CanvasView } from '../components/CanvasView'
 import { CompareView } from '../components/Compare'
 import { restore } from '../engine/restore'
@@ -255,6 +256,8 @@ function Field(p: { label: string; id: string; value: string; onChange: (v: stri
 function RefsField() {
   const { form, setForm, toast } = useApp()
   const total = form.refs.length + form.styleRefs.length
+  const [picking, setPicking] = useState(false)
+  const addProjectReference = useApp((s) => s.addProjectReference)
   const add = async () => {
     const paths = await api.invoke('lib:pick', { multiple: true })
     const next = [...form.refs]
@@ -279,6 +282,8 @@ function RefsField() {
         ))}
         <Btn ariaLabel="Add reference" title="Add reference images (or drop them here)" style={{ width: 60, height: 60, fontSize: 22 }} disabledReason={total >= 16 ? 'The limit is 16 images per request.' : undefined} onClick={() => void add().catch((e) => toast({ kind: 'error', text: String((e as Error).message) }))}>+</Btn>
       </div>
+      <div><Btn small disabledReason={total >= 16 ? 'The limit is 16 images per request.' : undefined} onClick={() => setPicking(true)}>From project…</Btn></div>
+      {picking && <ProjectImagePicker title="Add a reference from this project" verb="Add" onClose={() => setPicking(false)} onPick={(i) => void addProjectReference(i)} />}
       {form.cast.members.length > 0 && <div className="muted" data-testid="cast-summary">Cast: {form.cast.members.map((m) => m.name).join(', ')}</div>}
     </div>
   )

@@ -2,6 +2,7 @@ import { Empty } from '../components/ui'
 import { useApp, type View } from '../store'
 
 const COPY: Record<Exclude<View, 'editor'>, { title: string; body: string; cta?: string }> = {
+  images: { title: 'No pictures yet', body: 'Every picture in the project appears here.' },
   library: { title: 'No assets yet', body: 'Characters, clothing, equipment, backgrounds and styles will live here.' },
   scenes: { title: 'No scene yet', body: 'Pick characters, outfits, a background and a style to compose a scene.' },
   setups: { title: 'No saved setups yet', body: 'Save a setup from the Editor to reuse a style, prompt or cast in any project.' },

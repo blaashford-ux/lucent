@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Asset } from '@core/library'
+import { CanvasDialog } from '../components/CanvasDialog'
+import { ProjectImagePicker } from '../components/ProjectImages'
+import { refUrl } from '../api'
 import { AREA_COLOURS, assemblePassPrompt, defaultArea, numberLines, planScenePasses, type Area } from '@core/scene'
 import type { CastMember } from '@core/setup'
 import { libUrl } from '../api'
@@ -53,8 +56,8 @@ function AreaEditor() {
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
   }
   if (!doc) return null
-  // fit the picture inside the available width and 380px of height without stretching it
-  const k = Math.min(avail / doc.width, 380 / doc.height)
+  // fit the picture inside the available width and 460px of height without stretching it
+  const k = Math.min(avail / doc.width, 460 / doc.height)
   const dispW = Math.max(60, Math.round(doc.width * k)), dispH = Math.max(40, Math.round(doc.height * k))
   return (
     <div ref={wrap} style={{ width: '100%' }}>
@@ -75,7 +78,7 @@ function AreaEditor() {
           const c = AREA_COLOURS[i % AREA_COLOURS.length]
           return (
             <g key={m.id} data-testid="scene-area" data-cast={m.id}>
-              <ellipse cx={a.x + a.w / 2} cy={a.y + a.h / 2} rx={a.w / 2} ry={a.h / 2} fill={c} fillOpacity={m.id === sel ? 0.34 : 0.2} stroke={c} strokeWidth={0.004} strokeDasharray="0.012 0.008" vectorEffect="non-scaling-stroke" style={{ cursor: 'move' }}
+              <rect x={a.x} y={a.y} width={a.w} height={a.h} rx={Math.min(a.w, a.h) * 0.12} ry={Math.min(a.w, a.h) * 0.12} fill={c} fillOpacity={m.id === sel ? 0.34 : 0.2} stroke={c} strokeWidth={0.004} strokeDasharray="0.012 0.008" vectorEffect="non-scaling-stroke" style={{ cursor: 'move' }}
                 onPointerDown={(e) => { (e.currentTarget.ownerSVGElement!.parentElement as HTMLElement).setPointerCapture(e.pointerId); const p = point(e); dragRef.current = { id: m.id, kind: 'move', sx: p.x, sy: p.y, area: a }; useApp.setState({ sceneSelected: m.id }) }} />
               <text x={a.x + a.w / 2} y={a.y + a.h / 2} fill="#fff" fontSize={0.05} textAnchor="middle" style={{ pointerEvents: 'none' }}>{i + 1}</text>
               <rect x={a.x + a.w - 0.012} y={a.y + a.h - 0.02} width={0.024} height={0.04} fill={c} style={{ cursor: 'nwse-resize' }} data-testid="area-handle"
@@ -122,6 +125,9 @@ export function Scenes() {
   const [adding, setAdding] = useState(false)
   const [passIdx, setPassIdx] = useState(0)
   const [request, setRequest] = useState(false)
+  const [canvasOpen, setCanvasOpen] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const addProjectReference = useApp((s) => s.addProjectReference)
   const config = useApp((s) => s.config)
   const members = form.cast.members
   const styleLocked = !!doc?.styleLocked
@@ -139,7 +145,7 @@ export function Scenes() {
   const estimate = useApp((s) => s.sceneEstimate)()
   const plates = assets.filter((a) => a.type === 'background')
   const noCanvas = !doc?.layers.length
-  const generateReason = members.length === 0 ? 'Add at least one character first.' : noCanvas ? 'Start from a background plate, or open an image in the Editor, so there is a canvas to place characters in.' : scene.running ? 'A scene is running.' : undefined
+  const generateReason = members.length === 0 ? 'Add at least one character first.' : noCanvas ? 'Choose a canvas first, so there is a picture to place characters in.' : scene.running ? 'A scene is running.' : undefined
   const prompt = pass ? assemblePassPrompt(pass, styleText, hasStyleRef) : ''
   const numbered = pass ? numberLines(pass.refs, hasStyleRef) : null
 
@@ -202,12 +208,20 @@ export function Scenes() {
       </section>
 
       <main className="col" style={{ flex: 1, minWidth: 0, padding: 20, overflow: 'auto', gap: 10 }}>
-        <div className="lab">Paint where each character goes</div>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="lab">Paint where each character goes</div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {doc && <span className="muted" data-testid="canvas-info">{doc.name} · {doc.width}×{doc.height}</span>}
+            <Btn small onClick={() => setCanvasOpen(true)}>{noCanvas ? 'Choose canvas…' : 'Change canvas…'}</Btn>
+            <Btn small disabledReason={noCanvas ? 'There is no canvas yet.' : undefined} onClick={() => openDialog('canvasSize')}>Canvas size…</Btn>
+          </div>
+        </div>
+        {scene.running && noCanvas && <div className="muted" role="status">Generating the background…</div>}
         {noCanvas ? (
           <div className="box col" style={{ padding: 20, alignItems: 'flex-start' }} data-testid="scene-no-canvas">
             <strong>There is no canvas yet.</strong>
-            <div className="muted">Start from a background plate in your library, or open an image in the Editor.</div>
-            {plates.length === 0 && <div className="muted">You have no background plates yet. Add one in the Library, under Backgrounds.</div>}
+            <div className="muted">Generate a background, use a picture from this project, import one, or start from a library plate.</div>
+            <Btn className="primary" onClick={() => setCanvasOpen(true)}>Generate, pick or import…</Btn>
             <div className="row" style={{ flexWrap: 'wrap' }}>{plates.map((p) => <Btn key={p.id} onClick={() => void startFromPlate(p.id)}>Use “{p.name}” as the canvas</Btn>)}</div>
           </div>
         ) : <AreaEditor />}
@@ -238,6 +252,16 @@ export function Scenes() {
             <Btn small ariaLabel="Next pass" disabledReason={passIdx >= plan.length - 1 ? 'Last pass.' : undefined} onClick={() => setPassIdx((i) => i + 1)}>›</Btn>
           </span>
         </div>
+        <div className="lab">Your references</div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {form.refs.map((r) => (
+            <div key={r} className="box" data-testid="scene-ref-thumb" style={{ width: 60, height: 60, position: 'relative', overflow: 'hidden' }}>
+              <img src={refUrl(r)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <button type="button" aria-label="Remove reference" style={{ position: 'absolute', top: 0, right: 0, padding: '0 5px', borderRadius: 0 }} onClick={() => setForm({ refs: form.refs.filter((x) => x !== r) })}>×</button>
+            </div>
+          ))}
+          <Btn small disabledReason={doc ? undefined : 'Choose a canvas first.'} onClick={() => setPicking(true)}>Add from project…</Btn>
+        </div>
         {!pass && <div className="muted">Add characters to see the references each request will use.</div>}
         {pass && numbered && (
           <>
@@ -251,6 +275,8 @@ export function Scenes() {
           </>
         )}
       </aside>
+      {canvasOpen && <CanvasDialog onClose={() => setCanvasOpen(false)} />}
+      {picking && <ProjectImagePicker title="Add a reference from this project" verb="Add" onClose={() => setPicking(false)} onPick={(i) => void addProjectReference(i)} />}
       {adding && <AddCharacter assets={assets} onClose={() => setAdding(false)} />}
       {request && pass && (
         <Modal title="Full request" wide onClose={() => setRequest(false)} actions={<Btn className="primary" onClick={() => setRequest(false)}>Close</Btn>}>

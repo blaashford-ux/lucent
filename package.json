@@ -1,6 +1,6 @@
 {
   "name": "lucent",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Lucent: inpainting, outpainting and prompt-to-edit with OpenAI GPT-Image",
   "main": "out/main/index.js",
@@ -11,8 +11,8 @@
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "preview": "electron-vite preview",
-    "package": "electron-vite build && electron-builder --win nsis",
-    "package:dir": "electron-vite build && electron-builder --dir",
+    "package": "electron-vite build && electron-builder --win nsis --publish never",
+    "package:dir": "electron-vite build && electron-builder --dir --publish never",
     "lint": "tsc --noEmit",
     "test:all": "npm run typecheck && npm test && npm run test:e2e"
   },
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "electron-updater": "^6.8.11",
     "konva": "^10.12.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

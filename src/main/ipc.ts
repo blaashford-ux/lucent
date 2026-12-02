@@ -27,11 +27,15 @@ import { describeParts } from '../core/setup'
 import type { Asset } from '../core/library'
 import { isTest, userDataDir } from './paths'
 import { safeName } from './fsutil'
+import { projectImages, sourcePng } from './gallery'
+import { createUpdates } from './updates'
+import { autoUpdater } from 'electron-updater'
 
 type Handlers = { [K in keyof IpcMap]: (arg: IpcMap[K][0]) => Promise<IpcMap[K][1]> | IpcMap[K][1] }
 
 const SLOTS_FIRST: Record<string, string> = { character: 'face', clothing: 'front', equipment: 'main', background: 'plate', style: 'ref_1' }
 export let jobs: JobQueue
+export let updates: ReturnType<typeof createUpdates>
 
 let lib: Library | null = null
 export const library = () => (lib ??= new Library(join(userDataDir(), 'library')))
@@ -70,7 +74,29 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
     return `p:${await requireProject().saveFile('refs', basename(abs), await fs.readFile(abs))}`
   })
 
+  updates = createUpdates(app.isPackaged && !isTest ? autoUpdater : null, (s) => getWindow()?.webContents.send('update:state', s), () => jobs.runningCount() > 0)
+
   const h: Handlers = {
+    'update:status': () => updates.status(),
+    'update:check': () => updates.check(),
+    'update:download': () => updates.download(),
+    'update:install': () => updates.install(),
+    'project:images': () => projectImages(requireProject()),
+    'ref:fromProject': async ({ source, name }) => {
+      const p = requireProject()
+      return { rel: await p.saveFile('refs', `${safeName(name || 'reference')}.png`, await sourcePng(p, source)) }
+    },
+    // A copy, so building on it never changes the picture it came from.
+    'doc:fromProjectImage': async ({ source, name }) => {
+      const p = requireProject()
+      const buf = await sourcePng(p, source)
+      const meta = await sharp(buf).metadata()
+      const rel = await p.saveFile('images', `${safeName(name)}.png`, buf)
+      const doc = p.createDoc(name, meta.width ?? 1024, meta.height ?? 1024)
+      doc.layers.push(await p.layerFromFile(rel, name))
+      p.saveDoc(doc)
+      return doc
+    },
     'app:getState': () => getState(),
     'app:setState': (p) => setState(p),
     'app:getConfig': () => getConfig(),
