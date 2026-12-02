@@ -6,7 +6,9 @@
 - Branching keeps every version reachable: an Image list in the top bar, one History tree across branches, confirmation before Branch, and a way back.
 - New Costs view: each step's real cost (output, text input, image input, per outpaint pass) with a running project total; spend on deleted steps stays in the total.
 
-Not verified: the outpaint change against a real model (mock provider only), and the Windows installer.
+Tested on Windows 10: typecheck, unit and end-to-end tests pass, the installer builds, and the five journeys and the new outpaint, branching and cost tests pass against the packaged app.
+
+Not verified: the outpaint change against a real model (mock provider only), and installing or uninstalling with the installer.
 
 ## 0.1.0 - 2026-12-02
 
@@ -19,4 +21,6 @@ First release. Built and tested against the offline mock provider; no real OpenA
 - Cost predicted before Generate (image output, text input, image input), learned from real responses; prices from the model pages.
 - OpenAI provider for `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare` (and the 2.5 pair), checked against the API reference on 2026-12-02.
 
-Not verified: any real API call, the capability table, the Windows installer (`npm run package` on Windows), maximised and multi-monitor windows, the native context menu, the Recycle Bin move, and a full disk. See `docs/UX-CHECK.md` and `docs/DECISIONS.md`.
+Tested on Windows 10: typecheck, unit and end-to-end tests pass, the installer builds, and the five journeys pass against the packaged app. The installer is not code-signed and uses the default Electron icon.
+
+Not verified: any real API call, the capability table, installing or uninstalling with the installer, maximised and multi-monitor windows, the native context menu, the Recycle Bin move, and a full disk. See `docs/UX-CHECK.md` and `docs/DECISIONS.md`.

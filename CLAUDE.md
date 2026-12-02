@@ -71,11 +71,13 @@ npm run typecheck      # tsc --noEmit
 npm test               # unit tests (Vitest), pure core/ and main-side logic
 npm run test:e2e       # build, then Playwright on the real Electron app. On Linux wrap it: xvfb-run -a npm run test:e2e
 npm run package        # Windows NSIS installer into release/ (run this on Windows)
-npm run package:dir    # unpacked Linux app in release/linux-unpacked, for the packaged-app journeys
+npm run package:dir    # unpacked app for this platform in release/, for the packaged-app journeys
 ```
 
-Packaged-app check: `npm run package:dir`, then `LUCENT_PACKAGED=1 xvfb-run -a npx playwright test journeys`.
-UX report: `xvfb-run -a npx playwright test --reporter=json > report.json`, then `node scripts/ux-check.mjs report.json`
+Packaged-app check: `npm run package:dir`, then `LUCENT_PACKAGED=1 npx playwright test journeys` (on Linux wrap it in `xvfb-run -a`;
+in PowerShell set `$env:LUCENT_PACKAGED='1'` first).
+On Windows, run tests from a path with a capital drive letter (`S:\...`, not `s:\...`), or Vitest fails every file before running a test.
+UX report (drop `xvfb-run -a` on Windows): `xvfb-run -a npx playwright test --reporter=json > report.json`, then `node scripts/ux-check.mjs report.json`
 rewrites `docs/UX-CHECK.md` from the tagged tests (`[W1]` and so on in test titles). Nothing is marked pass unrun.
 
 Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LUCENT_USER_DATA`, `LUCENT_PROJECTS_DIR`,
@@ -93,7 +95,9 @@ Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LU
 ## Status
 
 M0 to M7 are built and tested against the mock provider. No real OpenAI call has been made: `docs/API-SPEND.md` is zero.
-Not verified (see `docs/UX-CHECK.md` and `docs/DECISIONS.md`): anything that needs a real key or a Windows machine, namely the
-capability table (all items "not verified"), the Windows installer, and output tokens per image (the pre-Generate cost is a guess until real
-responses teach it). Request fields, prices and mask polarity were taken from the OpenAI docs on 2026-12-02 (DECISIONS 31-35) but never run
+On Windows 10 (2026-12-02) the typecheck, unit and end-to-end tests passed, the NSIS installer built, and the five journeys passed against the
+packaged app. Releases are on GitHub.
+Not verified (see `docs/UX-CHECK.md` and `docs/DECISIONS.md`): anything that needs a real key, namely the capability table (all items
+"not verified") and output tokens per image (the pre-Generate cost is a guess until real responses teach it); and installing or uninstalling
+with the installer. Request fields, prices and mask polarity were taken from the OpenAI docs on 2026-12-02 (DECISIONS 31-35) but never run
 against a real key. GIF and SVG are out of scope and removed.

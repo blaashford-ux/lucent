@@ -38,9 +38,9 @@ export async function launch(opts: { userData?: string; projects?: string; env?:
     LUCENT_TEST: '1', LUCENT_PROVIDER: 'mock', LUCENT_USER_DATA: userData, LUCENT_PROJECTS_DIR: projects, LUCENT_MOCK_DELAY: '60',
     ...opts.env
   })
-  // LUCENT_PACKAGED=1 runs the packaged (installed-style) app from release/linux-unpacked instead of the source build.
+  // LUCENT_PACKAGED=1 runs the packaged (installed-style) app from release/ (win-unpacked or linux-unpacked) instead of the source build.
   const app = process.env.LUCENT_PACKAGED
-    ? await electron.launch({ executablePath: resolve('release/linux-unpacked/lucent'), args: ['--no-sandbox', '--disable-gpu'], env })
+    ? await electron.launch({ executablePath: resolve(process.platform === 'win32' ? 'release/win-unpacked/Lucent.exe' : 'release/linux-unpacked/lucent'), args: ['--no-sandbox', '--disable-gpu'], env })
     : await electron.launch({ args: ['--no-sandbox', '--disable-gpu', resolve('out/main/index.js')], env })
   const page = await app.firstWindow()
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message, (e.stack ?? '').split('\n').slice(0, 4).join(' | ')))

@@ -11,7 +11,7 @@ const ids = [...ux.matchAll(/^- ([A-Z]\d+)\. (.*)$/gm)].map((m) => ({ id: m[1], 
 const GAPS = {
   T2: 'The right-click menu is a native Electron menu (editing roles and spelling suggestions are wired in src/main/index.ts), and the test harness cannot open it. Spell-check, standard editing keys and undo inside fields are tested.',
   E5: 'Disk full is covered by a unit test of the message mapping (tests/unit/errors.test.ts) but was not forced end to end. Offline, bad key, rate limit, moderation, timeout and missing file are run.',
-  F4: 'Moving a project folder to the Recycle Bin uses the operating system trash. It was not exercised on the Linux build machine. The confirmation, rename, duplicate and recent list are tested.',
+  F4: 'Moving a project folder to the Recycle Bin uses the operating system trash. The automated tests do not exercise it. The confirmation, rename, duplicate and recent list are tested.',
   W2: 'The maximised state and multiple monitors could not be tested: the headless display has no window manager and only one display. The code is in src/main/index.ts (restore maximise on start, save the display id and maximise events). Size, position, panel widths and collapsed panels are tested across a restart.'
 }
 
