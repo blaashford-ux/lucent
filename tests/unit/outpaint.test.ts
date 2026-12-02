@@ -49,9 +49,28 @@ describe('planOutpaint', () => {
   })
 })
 
+describe('planOutpaint depth', () => {
+  it('splits a deep extension into shallower passes so each sees plenty of real picture', () => {
+    const p = planOutpaint(1024, 1024, e(1024, 2560, 'center', 'bottom'))
+    const topPasses = p.tiles.filter((t) => t.side === 'top')
+    expect(topPasses.length).toBe(3) // 1536 new rows at most 640 deep
+    for (const t of topPasses) expect(t.fill.h).toBeLessThanOrEqual(640)
+    expect(topPasses[0].fill.y + topPasses[0].fill.h).toBe(1536) // the first pass is the one beside the original
+  })
+  it('keeps a shallow extension to one pass', () => {
+    expect(planOutpaint(1024, 1024, e(1024, 1536, 'center', 'bottom')).tiles).toHaveLength(1)
+  })
+})
+
 describe('windowFor', () => {
-  it('adds the overlap and gives a legal API shape', () => {
+  it('shows the model real picture beside the new area, not just the blend band', () => {
     const w = windowFor({ x: 1500, y: 0, w: 420, h: 1080 }, 1920, 1080)
+    expect(w.rect).toEqual({ x: 988, y: 0, w: 932, h: 1080 }) // 512 px of context, clipped to the canvas
+    expect(w.rect.x + w.rect.w).toBe(1920)
+    expect(w.fit.request.w * w.fit.request.h).toBeGreaterThanOrEqual(655360)
+  })
+  it('can be limited to the blend band', () => {
+    const w = windowFor({ x: 1500, y: 0, w: 420, h: 1080 }, 1920, 1080, 96, 96)
     expect(w.rect).toEqual({ x: 1314, y: 0, w: 606, h: 1080 }) // 96 overlap, then grown to reach the minimum pixel count
     expect(w.fit.request.w * w.fit.request.h).toBeGreaterThanOrEqual(655360)
   })

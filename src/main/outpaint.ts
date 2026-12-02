@@ -4,12 +4,11 @@ import { actualCost } from '../core/cost'
 import { learnFromResponse } from './learn'
 import { fillNearest } from '../core/fill'
 import { createMask, fillRect, type Mask } from '../core/mask'
-import { planOutpaint, tileMasks, windowFor, type Expand } from '../core/outpaint'
+import { planOutpaint, SIDE_WORDS, tileMasks, windowFor, type Expand, type Side } from '../core/outpaint'
 import { buildRequest } from '../core/request'
 import type { GenerationRecord, GenParams, Usage } from '../core/types'
 import type { ProviderRequest } from '../providers/types'
 import { renderDocument } from './exporter'
-import { ensureStyleRef } from './inpaint'
 import { loadRefs, refWarnings } from './refs'
 import { appendLedger } from './ledger'
 import type { PipelineCtx } from './pipeline'
@@ -27,6 +26,8 @@ export interface OutpaintRequest {
   overlap?: number
   colorMatch: boolean
   styleLock: boolean
+  /** What each new edge should show, for example { top: 'more red sky', bottom: 'her legs and the ground' }. */
+  sidePrompts?: Partial<Record<Side, string>>
 }
 
 /** Straight-alpha source-over of one pixel of `src` onto `dst`. */
@@ -69,13 +70,18 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
   const flat = await renderDocument(project, doc)
   const orig = await rgba(sharp(flat))
   const style = doc.styleLocked ? doc.style : g.fields.style
-  const styleRef = req.styleLock ? await ensureStyleRef(project, doc, flat) : null
-  const styleBytes = styleRef ? await project.readFile(styleRef) : null
+  // No whole-picture style reference here: it shows the model the subjects again, and it then copies them into the new area.
+  // Each pass already sees a wide window of the real picture, which carries the style. The locked style text is still sent.
   const referenceLines = ['Image 1: base canvas. Fill the masked area as a seamless continuation of the visible image.']
-  if (styleRef) referenceLines.push('Image 2: style reference. Match rendering, not content.')
-  const extra = await loadRefs(project, req as never, 1 + (styleRef ? 1 : 0))
+  const extra = await loadRefs(project, req as never, 1)
   referenceLines.push(...extra.lines)
-  const built = buildRequest({ fields: g.fields, keeps: req.keeps, style, isEdit: true, continuation: true, params: req.params, width: W, height: H, referenceLines })
+  const sidePrompts = req.sidePrompts ?? {}
+  const promptFor = (side?: Side) =>
+    buildRequest({
+      fields: g.fields, keeps: req.keeps, style, isEdit: true, continuation: true, params: req.params, width: W, height: H, referenceLines,
+      side: side ? { where: SIDE_WORDS[side], text: sidePrompts[side] ?? '' } : undefined
+    }).prompt
+  const built = { prompt: promptFor() }
   g.prompt = built.prompt
 
   const variants = Math.max(1, req.params.n)
@@ -86,8 +92,9 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
     expandResult: { w: W, h: H, ox, oy },
     placement: { x: 0, y: 0, w: W, h: H },
     progress: { done: 0, total },
+    tilePrompts: plan.tiles.map((t) => promptFor(t.side)),
     warnings: refWarnings(extra),
-    sent: { ...req.params, n: 1, prompt: built.prompt, passes: total, images: 1 + (styleRef ? 1 : 0) + extra.images.length }
+    sent: { ...req.params, n: 1, prompt: built.prompt, passes: total, images: 1 + extra.images.length }
   }
   g.rawFiles = []
   ctx.save(g)
@@ -128,13 +135,15 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
         ctx.save(g)
       }
       const pr: ProviderRequest = {
-        ...req.params, kind: 'edit', n: 1, partialImages: 0, prompt: built.prompt, size: win.fit.request,
-        images: [image1, ...(styleBytes ? [styleBytes] : []), ...extra.images], mask: maskPng
+        ...req.params, kind: 'edit', n: 1, partialImages: 0, prompt: promptFor(tile.side), size: win.fit.request,
+        images: [image1, ...extra.images], mask: maskPng
       }
       const result = await getProvider().edit(pr, { signal: ctx.signal, onPartial: ctx.onPartial })
       g.rawFiles.push(await project.saveFile('raw', `${g.id}-v${v + 1}-t${k + 1}.png`, result.images[0]))
       usageTotal.inputTokens += result.usage.inputTokens
       usageTotal.outputTokens += result.usage.outputTokens
+      if (result.usage.textInputTokens !== undefined) usageTotal.textInputTokens = (usageTotal.textInputTokens ?? 0) + result.usage.textInputTokens
+      if (result.usage.imageInputTokens !== undefined) usageTotal.imageInputTokens = (usageTotal.imageInputTokens ?? 0) + result.usage.imageInputTokens
       const tileCost = actualCost(getConfig(), pr.model, result.usage)
       learnFromResponse(pr, result.usage)
       g.costUsd += tileCost
@@ -142,7 +151,7 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
       done++
       g.request = { ...g.request, progress: { done, total } }
       ctx.save(g)
-      await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: `${g.id}#${done}`, costUsd: tileCost }).catch(() => undefined)
+      await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: `${g.id}#${done}`, costUsd: tileCost, note: `${tile.side} pass ${k + 1} of ${plan.tiles.length}` }).catch(() => undefined)
 
       // composite this pass: the fill area fully, the overlap band feathered, nothing else
       const res = await rgba(sharp(result.images[0]).resize(wr.w, wr.h, { fit: 'fill', kernel: 'lanczos3' }))

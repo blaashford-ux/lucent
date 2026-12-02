@@ -61,14 +61,26 @@ export function sumBreakdowns(parts: CostBreakdown[]): CostBreakdown {
   )
 }
 
-export function actualCost(cfg: AppConfig, model: string, u: Usage): number {
+export interface CostParts {
+  output: number
+  textInput: number
+  imageInput: number
+  total: number
+}
+
+/** What a response was billed, split by kind. When the response gives no text/image split, all input counts as text. */
+export function costParts(cfg: AppConfig, model: string, u: Usage): CostParts {
   const m = findModel(cfg, model)
   const out = u.outputTokens + u.partialImages * m.partialTokens
-  const input =
-    u.textInputTokens !== undefined && u.imageInputTokens !== undefined
-      ? u.textInputTokens * m.priceInPerM + u.imageInputTokens * priceImageIn(m)
-      : u.inputTokens * m.priceInPerM
-  return (input + out * m.priceOutPerM) / 1_000_000
+  const split = u.textInputTokens !== undefined && u.imageInputTokens !== undefined
+  const textInput = ((split ? u.textInputTokens! : u.inputTokens) * m.priceInPerM) / 1_000_000
+  const imageInput = split ? (u.imageInputTokens! * priceImageIn(m)) / 1_000_000 : 0
+  const output = (out * m.priceOutPerM) / 1_000_000
+  return { output, textInput, imageInput, total: output + textInput + imageInput }
+}
+
+export function actualCost(cfg: AppConfig, model: string, u: Usage): number {
+  return costParts(cfg, model, u).total
 }
 
 /**

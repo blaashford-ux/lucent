@@ -41,3 +41,19 @@ describe('cost', () => {
     expect(p).toBeCloseTo((200 * 30) / 1e6)
   })
 })
+
+describe('outpaint prompt', () => {
+  const base = { style: '', subject: '', background: '', isEdit: true, continuation: true }
+  it('always tells the model not to copy what is already visible', () => {
+    expect(assemblePrompt(base)).toContain('Do not repeat, copy, duplicate or tile')
+    expect(assemblePrompt({ ...base, subject: 'a dragon' })).toContain('Do not repeat, copy, duplicate or tile')
+  })
+  it('says where the new area is and what goes in it', () => {
+    const out = assemblePrompt({ ...base, side: { where: 'above', text: 'more red sky' } })
+    expect(out).toContain('The masked area is above the visible image.')
+    expect(out).toContain('In this area: more red sky')
+  })
+  it('does not add the outpaint lines to an ordinary edit', () => {
+    expect(assemblePrompt({ ...base, continuation: false, subject: 'x' })).not.toContain('Do not repeat')
+  })
+})

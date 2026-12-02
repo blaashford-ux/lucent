@@ -58,6 +58,8 @@ export interface DocumentData {
   styleHistory: { text: string; at: number }[]
   dpi: number
   updatedAt: number
+  /** Set when this image was made with Branch from a history version, so History can show one tree across branches. */
+  branchedFrom?: { documentId: string; generationId: string }
 }
 
 export interface ProjectInfo {
@@ -146,4 +148,13 @@ export interface AppState {
   /** Command id to key list, overriding the defaults. */
   shortcuts: Record<string, string[]>
   firstRunDone: boolean
+}
+
+/** One image of a project, as listed for the image switcher. */
+export interface DocSummary {
+  id: string
+  name: string
+  updatedAt: number
+  /** The image this one was branched from, when it was made with Branch. */
+  parentDocumentId: string | null
 }

@@ -18,7 +18,13 @@ export interface PromptInput extends PromptFields {
   noText?: boolean
   /** Outpaint: with no subject or background the model continues the scene naturally. */
   continuation?: boolean
+  /** Outpaint: what this pass should show in the new area ("more sky"), and which side of the picture it is on. */
+  side?: { where: string; text: string }
 }
+
+/** Outpaint: the model tends to copy the subject it can see into the empty area. This line is sent with every pass. */
+export const NO_REPEAT_LINE =
+  'Do not repeat, copy, duplicate or tile any person, character, creature or object that is already visible, and do not add a second copy of the picture. Only finish a subject that is cut off by the edge of the visible image; otherwise fill the new area with the surrounding scenery.'
 
 /**
  * Joins the three UI fields into one prompt string. The style text is inserted
@@ -33,6 +39,11 @@ export function assemblePrompt(p: PromptInput): string {
   if (p.background.trim()) lines.push(`Background: ${p.background.trim()}`)
   else if (p.isEdit && !p.continuation) lines.push('Background: Same as current.')
   if (p.continuation && !p.subject.trim() && !p.background.trim()) lines.push('Continue the image naturally beyond its edges, keeping the same scene, lighting and style.')
+  if (p.continuation) {
+    if (p.side) lines.push(`The masked area is ${p.side.where} the visible image.`)
+    if (p.side?.text.trim()) lines.push(`In this area: ${p.side.text.trim()}`)
+    lines.push(NO_REPEAT_LINE)
+  }
   // Keep lines only make sense when editing an existing image.
   for (const k of p.isEdit ? (p.keeps ?? []) : []) {
     const line = KEEP_LINES[k.toLowerCase()]

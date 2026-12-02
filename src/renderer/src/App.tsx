@@ -3,6 +3,8 @@ import { byId, isEnabled } from './commands'
 import { MenuBar } from './components/MenuBar'
 import { Dialogs } from './components/Dialogs'
 import { Btn } from './components/ui'
+import { ImageSwitcher } from './components/ImageSwitcher'
+import { Costs } from './views/Costs'
 import { useShallow } from 'zustand/react/shallow'
 import { useApp, type View } from './store'
 import { Editor } from './views/Editor'
@@ -19,7 +21,8 @@ const NAV: { id: View; label: string }[] = [
   { id: 'library', label: 'Library' },
   { id: 'scenes', label: 'Scenes' },
   { id: 'setups', label: 'Setups' },
-  { id: 'history', label: 'History' }
+  { id: 'history', label: 'History' },
+  { id: 'costs', label: 'Costs' }
 ]
 
 export function windowTitle(project?: string, image?: string, dirty?: boolean, busy?: boolean) {
@@ -44,6 +47,7 @@ export function App() {
         <MenuBar />
         <Btn title="Undo" shortcut="Ctrl+Z" disabledReason={isEnabled(undo) === true ? undefined : String(isEnabled(undo))} onClick={() => void undo.run()} style={{ marginLeft: 16 }}>Undo</Btn>
         <Btn title="Redo" shortcut="Ctrl+Y" disabledReason={isEnabled(redo) === true ? undefined : String(isEnabled(redo))} onClick={() => void redo.run()}>Redo</Btn>
+        {project && <span style={{ marginLeft: 16 }}><ImageSwitcher /></span>}
         <span className="title" data-testid="title">{project ? `${[project.name, doc?.name].filter(Boolean).join(' / ')}${dirtySinceVersion ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''}` : 'Lucent'}</span>
         <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))} onClick={() => void exp.run()}>Export</Btn>
       </div>
@@ -55,7 +59,7 @@ export function App() {
             {NAV.map((n) => <Btn key={n.id} on={view === n.id} onClick={() => setView(n.id)}>{n.label}</Btn>)}
             <Btn on={view === 'settings'} onClick={() => setView('settings')} style={{ marginTop: 'auto' }}>Settings</Btn>
           </nav>
-          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : view === 'setups' ? <Setups /> : view === 'library' ? <Library /> : view === 'scenes' ? <Scenes /> : <Placeholder view={view} />}
+          {view === 'editor' ? <Editor /> : view === 'settings' ? <Settings /> : view === 'history' ? <History /> : view === 'costs' ? <Costs /> : view === 'setups' ? <Setups /> : view === 'library' ? <Library /> : view === 'scenes' ? <Scenes /> : <Placeholder view={view} />}
         </div>
       )}
       <Dialogs />

@@ -13,12 +13,13 @@ function Thumb({ rel }: { rel?: string }) {
 }
 
 export function History() {
-  const { jobs, doc, branchFrom, restoreSettings, deleteGen, toggleFavourite, ask, setCompare, setView, focusGen } = useApp()
+  const { jobs, doc, docs, openDoc, projectSpent, branchFrom, restoreSettings, deleteGen, toggleFavourite, ask, setCompare, setView, focusGen } = useApp()
   const [q, setQ] = useState('')
   const [mode, setMode] = useState<'all' | EditMode>('all')
   const [status, setStatus] = useState<'all' | 'accepted' | 'open' | 'discarded' | 'failed'>('all')
   const [favOnly, setFavOnly] = useState(false)
   const [scope, setScope] = useState<'image' | 'project'>('image')
+  const nameOf = (id: string | null) => docs.find((d) => d.id === id)?.name ?? ''
   const [picked, setPicked] = useState<string[]>([])
 
   // The strip only holds recent jobs; the History view loads everything.
@@ -33,7 +34,21 @@ export function History() {
   }, [])
 
   const all = Object.values(jobs)
-  const tree = useMemo(() => buildTree(all.filter((j) => scope === 'project' || j.documentId === doc?.id)), [jobs, scope, doc?.id])
+  // "This image" means this image and every branch of it, in one tree, so branching never hides the older versions.
+  const family = useMemo(() => {
+    const ids = new Set<string>()
+    if (!doc) return ids
+    const parentOf = new Map(docs.map((d) => [d.id, d.parentDocumentId]))
+    let root = doc.id
+    for (let i = 0; i < 100 && parentOf.get(root); i++) root = parentOf.get(root)!
+    for (const d of docs) {
+      let cur: string | null = d.id
+      for (let i = 0; i < 100 && cur; i++) { if (cur === root) { ids.add(d.id); break } cur = parentOf.get(cur) ?? null }
+    }
+    return ids
+  }, [docs, doc?.id])
+  const currentGens = new Set((doc?.layers ?? []).map((l) => l.generationId).filter(Boolean))
+  const tree = useMemo(() => buildTree(all.filter((j) => scope === 'project' || (j.documentId && family.has(j.documentId)))), [jobs, scope, family])
   const rows = tree.filter(({ job: j }) => {
     if (mode !== 'all' && j.mode !== mode) return false
     if (favOnly && !j.favourite) return false
@@ -55,6 +70,7 @@ export function History() {
     <div className="center" style={{ padding: 16, gap: 10, overflow: 'hidden' }} data-testid="view-history">
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0, marginRight: 12 }}>History</h2>
+        <span className="muted" data-testid="history-spent" title="Everything this project has cost. See the Costs tab for each step.">Project spent {usd(projectSpent)}</span>
         <input aria-label="Search prompts" placeholder="Search prompts…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
         <select aria-label="Filter by mode" value={mode} onChange={(e) => setMode(e.target.value as 'all')}>
           <option value="all">All modes</option><option value="new">New</option><option value="inpaint">Inpaint</option><option value="markup">Markup</option><option value="edit">Edit</option><option value="outpaint">Outpaint</option>
@@ -63,7 +79,7 @@ export function History() {
           <option value="all">Any status</option><option value="accepted">Accepted</option><option value="open">Not accepted yet</option><option value="discarded">Discarded</option><option value="failed">Failed</option>
         </select>
         <select aria-label="Scope" value={scope} onChange={(e) => setScope(e.target.value as 'image')}>
-          <option value="image">This image</option><option value="project">Whole project</option>
+          <option value="image">This image and its branches</option><option value="project">Whole project</option>
         </select>
         <label className="row"><input type="checkbox" checked={favOnly} onChange={(e) => setFavOnly(e.target.checked)} /> Favourites</label>
         <span style={{ marginLeft: 'auto' }} />
@@ -83,6 +99,8 @@ export function History() {
               <div className="row" style={{ gap: 8 }}>
                 <strong>v{n}</strong><span>{j.mode}</span>
                 <span className="muted">{timeAgo(j.createdAt)}</span><span className="muted">{usd(j.costUsd)}</span>
+                {currentGens.has(j.id) && <span className="muted" data-testid="in-current" title="This version is a layer of the image you have open">● in open image</span>}
+                {j.documentId && j.documentId !== doc?.id && <span className="muted" title="This version belongs to another image or branch">in “{nameOf(j.documentId)}”</span>}
                 <span className="muted">{j.status === 'done' ? (j.accepted ? 'accepted' : j.discarded ? 'discarded' : 'ready') : j.status}</span>
                 {j.files.length > 1 && <span className="muted">{j.files.length} variants</span>}
               </div>
@@ -91,7 +109,10 @@ export function History() {
             </div>
             <Btn small ariaLabel={j.favourite ? 'Remove favourite' : 'Favourite'} title="Favourite" onClick={() => void toggleFavourite(j.id)}>{j.favourite ? '★' : '☆'}</Btn>
             <Btn small title="Put this prompt, selection and settings back on screen. Does not generate." onClick={() => void restoreSettings(j.id)}>Restore settings</Btn>
-            <Btn small disabledReason={j.files.length ? undefined : 'This item has no image to branch from.'} title="Open a copy of the image as it was with this result" onClick={() => void branchFrom(j.id, 0)}>Branch from here</Btn>
+            {j.documentId && j.documentId !== doc?.id && <Btn small title={`Switch to the image “${nameOf(j.documentId)}” this version belongs to`} onClick={() => { void openDoc(j.documentId!); setView('editor') }}>Open that image</Btn>}
+            <Btn small disabledReason={j.files.length ? undefined : 'This item has no image to branch from.'} title="Make a new image from the picture as it was at this version. The image you have open is not changed." onClick={async () => {
+              if (await ask(`Branch from v${n}?`, `This makes a new image from this version. “${doc?.name ?? 'The current image'}” stays as it is and you can switch back to it from the Image list at the top.`, { confirmLabel: 'Branch' })) await branchFrom(j.id, 0)
+            }}>Branch from here</Btn>
             <Btn small className="danger" onClick={async () => {
               if (await ask('Delete this history item?', 'Its files move to the Recycle Bin, so you can still restore them. Layers that use it block the delete.', { confirmLabel: 'Delete', danger: true })) await deleteGen(j.id)
             }}>Delete</Btn>

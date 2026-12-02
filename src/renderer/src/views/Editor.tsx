@@ -84,7 +84,7 @@ function ToolStrip() {
 const SELECTING: Tool[] = ['brush', 'eraser', 'rect', 'lasso', 'polygon', 'fill']
 
 function StatusBar() {
-  const { doc, zoom, spendToday, setZoom, fitView } = useApp()
+  const { doc, zoom, spendToday, projectSpent, setZoom, fitView } = useApp()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   useSelectionVersion()
@@ -114,6 +114,7 @@ function StatusBar() {
       <button type="button" className="m" title="Fit to window (2)" onClick={fitView}>Fit</button>
       <button type="button" className="m" title="Zoom to 100% (1)" onClick={() => setZoom(1)}>100%</button>
       <span data-testid="spend-today">Today {usd(spendToday)}</span>
+      <button type="button" className="linklike" data-testid="spend-project" title="Everything this project has cost. Click for each step." onClick={() => useApp.getState().setView('costs')}>Project {usd(projectSpent)}</button>
     </div>
   )
 }
@@ -323,6 +324,17 @@ function OutpaintFields() {
       </div>
       {x.custom && <div className="muted" style={{ fontSize: 12 }}>Drag the original on the canvas with the Move tool to place it.</div>}
       {sum && <div className="muted" data-testid="passes">{sum.text}</div>}
+      {sum && sum.plan.sides.length > 0 && (
+        <div className="col" data-testid="side-prompts">
+          <div className="lab">What goes in each new edge (optional)</div>
+          {sum.plan.sides.map((side) => (
+            <input key={side} aria-label={`New ${side} edge`} data-testid={`side-${side}`} value={form.sidePrompts[side] ?? ''} maxLength={300}
+              placeholder={{ top: 'Top: for example, more red sky', bottom: 'Bottom: for example, their legs and the ground', left: 'Left: for example, more of the battlefield', right: 'Right: for example, more of the battlefield' }[side]}
+              onChange={(e) => setForm({ sidePrompts: { ...form.sidePrompts, [side]: e.target.value } })} />
+          ))}
+          <div className="muted" style={{ fontSize: 12 }}>Each edge is filled in its own pass with its own text. Existing people and objects are not repeated.</div>
+        </div>
+      )}
     </div>
   )
 }

@@ -102,8 +102,9 @@ A second mode, **Markup**, lets you draw circles and arrows and sends them as `m
 
 1. Drag the canvas edges or pick a target ratio.
 2. Place the original on the larger canvas and mask the empty area plus a 96 px overlap.
-3. For large extensions, work in overlapping tiles, one side at a time.
+3. For large extensions, work in overlapping tiles, one side at a time, at most 640 px deep per pass so each pass sees plenty of real picture (512 px of context beside the new area).
 4. Composite the original pixels back, feathering only the overlap.
+5. Each new edge can have its own text ("more red sky" on top). Every pass tells the model where the new area is and not to repeat what is visible. No whole-picture style reference is sent, because the model copies it into the new area (DECISIONS 36, 37).
 
 Tiling also allows final images larger than the API's size limit.
 
@@ -112,7 +113,7 @@ Tiling also allows final images larger than the API's size limit.
 - No mask: describe the change in plain words.
 - "Keep" chips (face, pose, lighting, background, text) add explicit preservation lines to the prompt.
 - Request several variants and compare them side by side.
-- Continue from any earlier version, giving a branching history.
+- Continue from any earlier version, giving a branching history. Branches are listed in an Image switcher and shown in one History tree, so older versions are always reachable (DECISIONS 38).
 - A **restore brush** paints original pixels back over unwanted drift, after auto-aligning the two images.
 
 ### Generation and API controls
@@ -125,7 +126,7 @@ Text-to-image and transparent assets share the same job panel. The cost is predi
 | Edit | Sunburst | medium | low |
 | Final | Sunburst | high | high |
 
-An Advanced drawer exposes every parameter in the table above, shows the exact request, and estimates cost before sending. A spend ledger totals actual cost by day and project.
+An Advanced drawer exposes every parameter in the table above, shows the exact request, and estimates cost before sending. A spend ledger totals actual cost by day and project. The Costs view lists every step with its real cost, the pieces it was made of, and a running project total (DECISIONS 39).
 
 ## Consistency tools
 

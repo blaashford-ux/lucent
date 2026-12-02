@@ -14,6 +14,7 @@ export interface BuildArgs {
   referenceLines?: string[]
   neverChange?: string[]
   continuation?: boolean
+  side?: { where: string; text: string }
   noText?: boolean
 }
 
@@ -35,6 +36,7 @@ export function buildRequest(a: BuildArgs): BuiltRequest {
     referenceLines: a.referenceLines,
     neverChange: a.neverChange,
     continuation: a.continuation,
+    side: a.side,
     noText: a.noText
   })
   return { prompt, fit, params: a.params }
