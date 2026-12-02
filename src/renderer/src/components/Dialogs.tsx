@@ -101,6 +101,7 @@ export function Toasts() {
             </>
           )}
           <div className="row">
+            {t.action && <Btn small className="primary" onClick={() => { t.action!.run(); dismiss(t.id) }}>{t.action.label}</Btn>}
             {t.retry && <Btn small className="primary" onClick={() => { t.retry!(); dismiss(t.id) }}>Retry</Btn>}
             {t.error && <Btn small onClick={() => void navigator.clipboard.writeText(`${t.error!.code}: ${t.error!.message}\n${t.error!.details}`)}>Copy details</Btn>}
             <Btn small onClick={() => dismiss(t.id)}>Dismiss</Btn>

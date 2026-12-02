@@ -76,7 +76,7 @@ for (const [kind, w, h] of [['horizontal', 640, 480], ['vertical', 700, 500], ['
     const g = (await gens(page))[0]
     expect(g.mode).toBe('outpaint')
     expect(g.request.plan!.tiles).toBeGreaterThanOrEqual(4)
-    expect(g.request.sent.images).toBe(2) // canvas + style reference
+    expect(g.request.sent.images).toBe(1) // the canvas only: a whole-picture style reference makes the model copy the subjects
     expect(g.prompt).toContain('Continue the image naturally beyond its edges')
     expect(g.prompt).not.toContain('Subject:')
     await shot(page, `m4/${kind}-result-1280x720`)
@@ -171,6 +171,7 @@ test('M4: with a prompt, anchors, custom placement, blockers, and branch/compare
   // branch from the expansion gives a copy at the expanded size
   await page.getByRole('button', { name: 'History', exact: true }).click()
   await page.getByRole('button', { name: 'Branch from here' }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Branch', exact: true }).click()
   await expect(page.getByTestId('title')).toContainText('(branch)')
   await expect(page.getByTestId('image-size')).toHaveText('1000 × 700')
   await expect(page.locator('.layer')).toHaveCount(2)

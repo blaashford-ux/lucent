@@ -1,5 +1,7 @@
+import type { ProjectCosts } from './costs'
 import type {
   AppState,
+  DocSummary,
   DocumentData,
   EditMode,
   ErrorInfo,
@@ -37,6 +39,8 @@ export interface RunRequest {
   expand?: Expand
   /** Outpaint: largest block of new pixels per pass. */
   tileFill?: number
+  /** Outpaint: what each new edge should show. */
+  sidePrompts?: Partial<Record<'top' | 'bottom' | 'left' | 'right', string>>
   featherPx?: number
   /** Context padding around the selection, as a fraction. Default 0.35. */
   padding?: number
@@ -58,7 +62,7 @@ export interface SceneMeta {
 
 export interface ProjectOpenResult {
   project: ProjectInfo
-  documents: { id: string; name: string; updatedAt: number }[]
+  documents: DocSummary[]
   lastDocumentId: string | null
 }
 
@@ -121,6 +125,7 @@ export interface IpcMap {
   'file:exists': [{ path: string }, boolean]
   'export:run': [ExportRequest, { path: string }]
   'ledger:summary': [void, LedgerSummary]
+  'cost:project': [void, ProjectCosts]
   'cap:run': [{ models: string[]; items: string[] }, CapabilityResult[]]
 
   'lib:assets': [{ type?: AssetType }, Asset[]]
@@ -164,7 +169,7 @@ export interface IpcMap {
   'project:exportAll': [{ folder: string }, { count: number; folder: string }]
   'project:saveVersion': [{ name?: string }, { file: string }]
 
-  'doc:list': [void, { id: string; name: string; updatedAt: number }[]]
+  'doc:list': [void, DocSummary[]]
   'doc:create': [{ name: string; width: number; height: number }, DocumentData]
   'doc:open': [{ id: string }, DocumentData]
   'doc:save': [DocumentData, void]
@@ -204,7 +209,7 @@ export interface EventMap {
 
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'app:getState', 'app:setState', 'app:getConfig', 'app:setConfig', 'app:quit', 'app:info',
-  'key:status', 'key:set', 'key:remove', 'key:check', 'dialog:folder', 'file:exists', 'export:run', 'ledger:summary', 'cap:run',
+  'key:status', 'key:set', 'key:remove', 'key:check', 'dialog:folder', 'file:exists', 'export:run', 'ledger:summary', 'cost:project', 'cap:run',
   'lib:assets', 'lib:asset:get', 'lib:asset:create', 'lib:asset:update', 'lib:asset:duplicate', 'lib:asset:usage', 'lib:asset:delete', 'lib:image:set', 'lib:image:fromFile', 'lib:image:remove', 'doc:fromAsset', 'lib:pick', 'lib:importImages', 'asset:sheet', 'asset:extract',
   'setup:list', 'setup:save', 'setup:update', 'setup:duplicate', 'setup:delete', 'setup:materialize', 'setup:export', 'setup:importPreview', 'setup:importApply', 'project:peek', 'ref:add', 'ref:check',
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',

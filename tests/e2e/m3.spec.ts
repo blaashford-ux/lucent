@@ -195,6 +195,7 @@ test('[C6][L3][L4][G5][G7] M3: history tree, branch from an earlier version, res
   const docsBefore = (await invoke<unknown[]>(page, 'doc:list')).length
   await page.getByRole('button', { name: 'History', exact: true }).click()
   await rows.nth(0).getByRole('button', { name: 'Branch from here' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Branch', exact: true }).click()
   await expect(page.getByTestId('title')).toContainText('(branch)')
   await expect(page.locator('.layer')).toHaveCount(2) // original + v1 result
   expect((await invoke<unknown[]>(page, 'doc:list')).length).toBe(docsBefore + 1)

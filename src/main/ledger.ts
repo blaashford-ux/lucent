@@ -9,6 +9,8 @@ export interface LedgerEntry {
   kind: 'generation' | 'capability-check'
   ref: string
   costUsd: number
+  /** Free text for the cost breakdown, for example "top pass 1 of 3". */
+  note?: string
 }
 
 const file = () => join(userDataDir(), 'ledger.jsonl')

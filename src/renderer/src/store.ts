@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type {
-  AppState, DocumentData, EditMode, ErrorInfo, GenParams, GenerationRecord, Layer, PresetName, ProjectInfo, PromptFields,
+  AppState, DocSummary, DocumentData, EditMode, ErrorInfo, GenParams, GenerationRecord, Layer, PresetName, ProjectInfo, PromptFields,
   RecentProject
 } from '@core/types'
 import type { AppConfig } from '@core/config'
@@ -23,7 +23,7 @@ const REF_MP = 0.8
 /** Reference images a scene pass sends: the canvas, a few views per character, and a style image at most. */
 const groupRefs = (characters: number) => 1 + characters * 3
 
-export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
+export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'costs' | 'settings'
 
 export interface FormState {
   mode: EditMode
@@ -43,6 +43,8 @@ export interface FormState {
   expand: Expand
   /** Outpaint: largest block of new pixels per pass. */
   tile: number
+  /** Outpaint: what each new edge should show. */
+  sidePrompts: Partial<Record<'top' | 'bottom' | 'left' | 'right', string>>
   /** Reference images ("p:refs/x.png") kept with the prompt, and style references. */
   refs: string[]
   styleRefs: string[]
@@ -70,6 +72,8 @@ export interface Toast {
   text: string
   error?: ErrorInfo
   retry?: () => void
+  /** One extra button, for example "Go back" after a branch. */
+  action?: { label: string; run: () => void }
 }
 
 export interface Prompt {
@@ -94,6 +98,7 @@ export const DEFAULT_FORM: FormState = {
   padding: 35,
   expand: { w: 0, h: 0, ax: 'center', ay: 'middle' },
   tile: 1344,
+  sidePrompts: {},
   refs: [],
   styleRefs: [],
   cast: { members: [], mode: 'per-character' }
@@ -106,7 +111,7 @@ interface Store {
   config: AppConfig
   recent: RecentProject[]
   project: ProjectInfo | null
-  docs: { id: string; name: string; updatedAt: number }[]
+  docs: DocSummary[]
   doc: DocumentData | null
   selectedLayer: string | null
   view: View
@@ -128,6 +133,8 @@ interface Store {
   dirtySinceVersion: boolean
   dirtyUnsaved: boolean
   spendToday: number
+  /** Everything this project has cost, including steps later deleted from History. */
+  projectSpent: number
   toasts: Toast[]
   prompt: Prompt | null
   dialog: null | 'newImage' | 'newProject' | 'shortcuts' | 'about' | 'canvasSize' | 'advanced' | 'export' | 'saveSetup' | 'loadSetup'
@@ -237,6 +244,7 @@ export const useApp = create<Store>((set, get) => ({
   dirtySinceVersion: false,
   dirtyUnsaved: false,
   spendToday: 0,
+  projectSpent: 0,
   toasts: [],
   prompt: null,
   dialog: null,
@@ -467,7 +475,7 @@ export const useApp = create<Store>((set, get) => ({
     if (form.mode === 'outpaint') {
       const why = get().inpaintBlocker()
       if (why) { get().toast({ kind: 'info', text: why }); return null }
-      extra.expand = form.expand; extra.tileFill = form.tile; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock
+      extra.expand = form.expand; extra.tileFill = form.tile; extra.sidePrompts = form.sidePrompts; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock
     }
     if (form.mode === 'edit') { extra.padding = form.padding / 100; extra.colorMatch = form.colorMatch; extra.styleLock = form.styleLock }
     extra.refs = form.refs
@@ -594,7 +602,7 @@ export const useApp = create<Store>((set, get) => ({
   toast: (t) => {
     const id = toastId++
     set((s) => ({ toasts: [...s.toasts, { ...t, id }] }))
-    if (t.kind === 'info') setTimeout(() => get().dismissToast(id), 5000)
+    if (t.kind === 'info') setTimeout(() => get().dismissToast(id), t.action ? 20000 : 5000)
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   ask: (title, body, opts) =>
@@ -753,11 +761,15 @@ export const useApp = create<Store>((set, get) => ({
   },
   branchFrom: async (genId, index = 0) => {
     try {
+      const before = get().doc
       const doc = await api.invoke('doc:branch', { genId, index })
       set({ docs: await api.invoke('doc:list', undefined) })
       await get().openDoc(doc.id)
       set({ view: 'editor' })
-      get().toast({ kind: 'info', text: `Branched into “${doc.name}”. The original image is unchanged.` })
+      get().toast({
+        kind: 'info', text: `Branched into “${doc.name}”. ${before ? `“${before.name}” is unchanged; switch back from the image list in the top bar.` : ''}`,
+        action: before ? { label: `Back to “${before.name}”`, run: () => void get().openDoc(before.id) } : undefined
+      })
     } catch (e) {
       const info = errorInfo(e)
       get().toast({ kind: 'error', text: info.message, error: info })
@@ -767,10 +779,10 @@ export const useApp = create<Store>((set, get) => ({
   restoreSettings: async (genId) => {
     const g = get().jobs[genId] ?? (await api.invoke('gen:get', { id: genId }))
     if (!g) return
-    const r = g.request as { params?: GenParams; keeps?: string[]; padding?: number; styleLock?: boolean; colorMatch?: boolean; width?: number; height?: number; featherPx?: number; selectionFile?: string }
+    const r = g.request as { sidePrompts?: FormState['sidePrompts']; expand?: Expand; params?: GenParams; keeps?: string[]; padding?: number; styleLock?: boolean; colorMatch?: boolean; width?: number; height?: number; featherPx?: number; selectionFile?: string }
     const mode = g.mode
     get().setForm({
-      mode, fields: { ...g.fields }, ...(r.params ? { params: r.params } : {}), ...(r.keeps ? { keeps: r.keeps } : {}),
+      mode, fields: { ...g.fields }, ...(r.params ? { params: r.params } : {}), ...(mode === 'outpaint' && r.expand ? { expand: r.expand, sidePrompts: r.sidePrompts ?? {} } : {}), ...(r.keeps ? { keeps: r.keeps } : {}),
       ...(r.padding !== undefined ? { padding: Math.round(r.padding * 100) } : {}), ...(r.styleLock !== undefined ? { styleLock: r.styleLock } : {}),
       ...(r.colorMatch !== undefined ? { colorMatch: r.colorMatch } : {}), ...(mode === 'new' && r.width ? { width: r.width, height: r.height ?? get().form.height } : {})
     })
@@ -839,7 +851,10 @@ export const useApp = create<Store>((set, get) => ({
     if (doc && get().dirtyUnsaved) { await api.invoke('doc:save', doc); set({ dirtyUnsaved: false }) }
     if (formDoc && get().project) await api.invoke('kv:set', { key: `form:${formDoc}`, value: JSON.stringify(form) }).catch(() => undefined)
   },
-  refreshSpend: async () => set({ spendToday: await api.invoke('spend:today', undefined) })
+  refreshSpend: async () => {
+    set({ spendToday: await api.invoke('spend:today', undefined) })
+    try { set({ projectSpent: (await api.invoke('cost:project', undefined)).spent }) } catch { /* no project open */ }
+  }
 }))
 
 function scheduleSave(get: () => Store) {
@@ -894,6 +909,6 @@ function inheritForm(prev: FormState, prevDoc: DocumentData | null): Partial<For
   const style = prevDoc.styleLocked ? prevDoc.style : prev.fields.style
   return {
     cast: prev.cast, refs: prev.refs, styleRefs: prev.styleRefs, keeps: prev.keeps, preset: prev.preset, params: prev.params, padding: prev.padding,
-    colorMatch: prev.colorMatch, styleLock: prev.styleLock, bgAssetId: prev.bgAssetId, tile: prev.tile, fields: { style, subject: '', background: '' }
+    colorMatch: prev.colorMatch, styleLock: prev.styleLock, bgAssetId: prev.bgAssetId, tile: prev.tile, sidePrompts: {}, fields: { style, subject: '', background: '' }
   }
 }

@@ -43,7 +43,17 @@ export interface OutpaintPlan {
 export interface PlanOptions {
   /** Largest new-pixel block per pass, per edge. Default 1344, so window plus overlap stays within 1536. */
   maxFill?: number
+  /**
+   * Largest new-pixel depth per pass, measured outwards from the known pixels. Default 640. A deep empty strip beside a thin
+   * sliver of real picture makes the model invent a whole new scene (often a second copy of the subject), so deep
+   * extensions are done in several shallower passes that each see plenty of real picture.
+   */
+  maxDepth?: number
 }
+
+export const DEFAULT_MAX_DEPTH = 640
+/** How much real picture each pass is shown beside the new area. The blend band (overlap) is only a part of it. */
+export const DEFAULT_CONTEXT = 512
 
 /**
  * Split the new area into passes, one side at a time: top and bottom strips first, then full-height left and right
@@ -52,13 +62,14 @@ export interface PlanOptions {
  */
 export function planOutpaint(origW: number, origH: number, e: Expand, o: PlanOptions = {}): OutpaintPlan {
   const max = Math.max(256, o.maxFill ?? 1344)
+  const maxDepth = Math.max(256, Math.min(max, o.maxDepth ?? DEFAULT_MAX_DEPTH))
   const { x: ox, y: oy } = placeOriginal(origW, origH, e)
   const original: Rect = { x: ox, y: oy, w: origW, h: origH }
   const tiles: Tile[] = []
   const sides: Side[] = []
 
-  const chunks = (start: number, len: number): [number, number][] => {
-    const n = Math.max(1, Math.ceil(len / max))
+  const chunks = (start: number, len: number, cap = max): [number, number][] => {
+    const n = Math.max(1, Math.ceil(len / cap))
     const size = Math.ceil(len / n)
     const out: [number, number][] = []
     for (let i = 0; i < n; i++) out.push([start + i * size, Math.min(size, len - i * size)])
@@ -74,12 +85,15 @@ export function planOutpaint(origW: number, origH: number, e: Expand, o: PlanOpt
 
   const topDepth = oy, bottomDepth = e.h - (oy + origH), leftDepth = ox, rightDepth = e.w - (ox + origW)
   // depth chunks run outward from the original
-  if (topDepth > 0) add('top', chunks(0, topDepth).reverse(), chunks(ox, origW), true)
-  if (bottomDepth > 0) add('bottom', chunks(oy + origH, bottomDepth), chunks(ox, origW), true)
-  if (leftDepth > 0) add('left', chunks(0, leftDepth).reverse(), chunks(0, e.h), false)
-  if (rightDepth > 0) add('right', chunks(ox + origW, rightDepth), chunks(0, e.h), false)
+  if (topDepth > 0) add('top', chunks(0, topDepth, maxDepth).reverse(), chunks(ox, origW), true)
+  if (bottomDepth > 0) add('bottom', chunks(oy + origH, bottomDepth, maxDepth), chunks(ox, origW), true)
+  if (leftDepth > 0) add('left', chunks(0, leftDepth, maxDepth).reverse(), chunks(0, e.h), false)
+  if (rightDepth > 0) add('right', chunks(ox + origW, rightDepth, maxDepth), chunks(0, e.h), false)
   return { canvas: { w: e.w, h: e.h }, original, tiles, sides }
 }
+
+/** Where the new pixels of a pass lie, in words, for the prompt: "above the visible image". */
+export const SIDE_WORDS: Record<Side, string> = { top: 'above', bottom: 'below', left: 'to the left of', right: 'to the right of' }
 
 /** Human description of the passes: "Two passes: left side, then right side." */
 export function describePlan(p: OutpaintPlan): string {
@@ -102,9 +116,10 @@ export interface TileWindow {
  * until its shape is legal (ratio at most 3:1, at least the minimum pixel count). Extra context is harmless because only the
  * fill area and the overlap band are ever written back.
  */
-export function windowFor(fill: Rect, canvasW: number, canvasH: number, overlap = 96): TileWindow {
-  let x0 = Math.max(0, fill.x - overlap), y0 = Math.max(0, fill.y - overlap)
-  let x1 = Math.min(canvasW, fill.x + fill.w + overlap), y1 = Math.min(canvasH, fill.y + fill.h + overlap)
+export function windowFor(fill: Rect, canvasW: number, canvasH: number, overlap = 96, context = Math.max(overlap, DEFAULT_CONTEXT)): TileWindow {
+  const pad = Math.max(overlap, context)
+  let x0 = Math.max(0, fill.x - pad), y0 = Math.max(0, fill.y - pad)
+  let x1 = Math.min(canvasW, fill.x + fill.w + pad), y1 = Math.min(canvasH, fill.y + fill.h + pad)
   const L = DEFAULT_LIMITS
   const grow = (axis: 'x' | 'y', need: number) => {
     // take the extra room evenly from both sides, then from whichever side still has room

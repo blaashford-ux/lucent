@@ -99,3 +99,4 @@ textarea { flex: none; }
 .panel.split .panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 30px 14px 10px; display: flex; flex-direction: column; gap: 9px; }
 .panel.split .panel-body > * { flex: none; }
 .panel.split .panel-foot { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--border); background: var(--bg); gap: 6px; }
+.linklike { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; }

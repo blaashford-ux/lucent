@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import sharp from 'sharp'
-import type { DocumentData, GenerationRecord, Layer, ProjectInfo, RecentProject } from '../core/types'
+import type { DocSummary, DocumentData, GenerationRecord, Layer, ProjectInfo, RecentProject } from '../core/types'
 import { openDb, type Db } from './db'
 import { ensureDir, exists, safeName, uniquePath, writeFileAtomic } from './fsutil'
 import { getState, setState, flushState } from './state'
@@ -26,8 +26,8 @@ export class Project {
   // ---- documents
   listDocs() {
     return this.db
-      .prepare('SELECT id, name, updated_at AS updatedAt FROM document ORDER BY updated_at DESC')
-      .all() as { id: string; name: string; updatedAt: number }[]
+      .prepare(`SELECT id, name, updated_at AS updatedAt, json_extract(json, '$.branchedFrom.documentId') AS parentDocumentId FROM document ORDER BY updated_at DESC`)
+      .all() as DocSummary[]
   }
   getDoc(id: string): DocumentData {
     const row = this.db.prepare('SELECT json FROM document WHERE id = ?').get(id) as { json: string } | undefined

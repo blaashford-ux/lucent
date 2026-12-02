@@ -15,6 +15,7 @@ import { flushState, getConfig, getState, setConfig, setState } from './state'
 import { providerName, providerKind, getProvider } from './providers'
 import { keyStore } from './secrets'
 import { readLedger, summarise } from './ledger'
+import { buildProjectCosts } from '../core/costs'
 import { exportDocument, renderDocument, renderLayers } from './exporter'
 import { runCapabilityChecks } from './capabilities'
 import { extractAsset, generateSheet } from './assetgen'
@@ -115,6 +116,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       return { path: await exportDocument(p, p.getDoc(r.documentId), r) }
     },
     'ledger:summary': async () => summarise(await readLedger()),
+    'cost:project': async () => {
+      const p = requireProject()
+      const names = Object.fromEntries(p.listDocs().map((d) => [d.id, d.name]))
+      const mine = (await readLedger()).filter((e) => e.project === p.info.name && e.kind === 'generation')
+      return buildProjectCosts(getConfig(), p.listGens(undefined, 100000), names, mine)
+    },
     'cap:run': ({ models, items }) => runCapabilityChecks(models, items),
 
     'lib:assets': ({ type }) => library().listAssets(type),
@@ -417,6 +424,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       if (rq.placement && g.mode !== 'new') { layer.x = rq.placement.x; layer.y = rq.placement.y }
       if (doc.layers.length === 0) { doc.width = layer.width; doc.height = layer.height }
       doc.layers.push(layer)
+      doc.branchedFrom = { documentId: g.documentId ?? '', generationId: g.id }
       if (src) { doc.style = src.style; doc.styleLocked = src.styleLocked; doc.styleRef = src.styleRef; doc.styleVersion = src.styleVersion; doc.styleHistory = src.styleHistory; doc.dpi = src.dpi }
       p.saveDoc(doc)
       return doc
