@@ -31,6 +31,7 @@ beforeAll(async () => {
         res.write(`data: ${JSON.stringify({ type: 'image_generation.completed', b64_json: PNG.toString('base64'), usage: { input_tokens: 10, output_tokens: 200 } })}\n\n`)
         return res.end()
       }
+      if (mode === 'split') return j(200, { data: [{ b64_json: PNG.toString('base64') }], usage: { input_tokens: 100, output_tokens: 50, input_tokens_details: { text_tokens: 40, image_tokens: 60 } } })
       j(200, { data: [{ b64_json: PNG.toString('base64') }, { b64_json: PNG.toString('base64') }], usage: { input_tokens: 12, output_tokens: 345 } })
     })
   })
@@ -59,6 +60,11 @@ describe('OpenAIProvider', () => {
     expect(r.images).toHaveLength(2)
     expect(r.usage).toEqual({ inputTokens: 12, outputTokens: 345, partialImages: 0 })
     expect(JSON.stringify(r.raw)).not.toContain(PNG.toString('base64')) // bytes are not duplicated into the JSON
+  })
+  it('reads text and image input tokens separately when the response gives them', async () => {
+    mode = 'split'
+    const r = await prov().generate(req(), ctx())
+    expect(r.usage).toEqual({ inputTokens: 100, outputTokens: 50, partialImages: 0, textInputTokens: 40, imageInputTokens: 60 })
   })
   it('adds compression for jpeg/webp only', () => {
     expect(toApiFields(req({ outputFormat: 'jpeg', compression: 70 })).output_compression).toBe(70)

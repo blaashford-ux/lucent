@@ -332,7 +332,8 @@ function PromptPanel() {
   const { doc, form, setFields, setForm, setPreset, result } = s
   const width = s.appState?.panels.right ?? 320
   const locked = !!doc?.styleLocked
-  const est = s.estimate()
+  const detail = s.estimateDetail()
+  const est = detail.total
   useSelectionVersion()
   const blocker = form.mode === 'inpaint' || form.mode === 'markup' || form.mode === 'outpaint' ? s.inpaintBlocker() : ''
   const busyReason = !doc ? 'Open or create an image first.' : result ? 'Accept, retry or discard the current result first.' : blocker ? blocker : form.mode === 'new' && !form.fields.subject.trim() && !form.fields.style.trim() ? 'Describe the image in Subject first.' : form.mode === 'edit' && !form.fields.subject.trim() && !form.fields.background.trim() ? 'Describe the change in Subject or Background first.' : undefined
@@ -397,7 +398,10 @@ function PromptPanel() {
       <Btn onClick={() => s.openDialog('advanced')}>Advanced settings</Btn>
       </div>
       <div className="panel-foot col">
-        <div className="muted" data-testid="estimate">Estimated cost: {usd(est)}</div>
+        <div className="muted" data-testid="estimate" title={`Predicted before sending, from the size the API will be asked for.\nImage output ${usd(detail.output)} (about ${Math.round(detail.outputTokens).toLocaleString()} tokens)\nText input ${usd(detail.textInput)}\nImage input ${usd(detail.imageInput)}\n${detail.learned ? 'The output rate was learned from your earlier images.' : 'The output rate is a built-in guess until a few real images have been made.'}`}>
+          Estimated cost: {usd(est)}{form.params.n > 1 ? ` for ${form.params.n} images` : ''}
+          <span data-testid="estimate-detail" style={{ display: 'block', fontSize: 11 }}>output {usd(detail.output)} · input {usd(detail.textInput + detail.imageInput)}{detail.learned ? '' : ' · rough'}</span>
+        </div>
         <Btn className="primary" id="generate" style={{ padding: 11 }} disabledReason={busyReason} shortcut="Ctrl+Enter" onClick={() => void s.run()}>{form.mode === 'outpaint' ? 'Expand' : 'Generate'} (Ctrl+Enter)</Btn>
       </div>
     </aside>

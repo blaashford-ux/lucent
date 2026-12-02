@@ -1,6 +1,7 @@
 import sharp, { type Sharp } from 'sharp'
 import { apiMaskRgba, buildPatch, colorMatch, compositeAlpha, planInpaint } from '../core/composite'
 import { actualCost } from '../core/cost'
+import { learnFromResponse } from './learn'
 import { bounds, createMask, fillRect, type Mask, type Rect } from '../core/mask'
 import { buildRequest } from '../core/request'
 import type { GenerationRecord, GenParams } from '../core/types'
@@ -161,6 +162,7 @@ export async function runInpaint(g: GenerationRecord, ctx: PipelineCtx): Promise
   g.rawFiles = raw
   g.usage = result.usage
   g.costUsd = actualCost(getConfig(), pr.model, result.usage)
+  learnFromResponse(pr, result.usage)
   ctx.save(g)
   await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: g.id, costUsd: g.costUsd }).catch(() => undefined)
 
@@ -223,6 +225,7 @@ export async function runEdit(g: GenerationRecord, ctx: PipelineCtx): Promise<Ge
   g.rawFiles = raw
   g.usage = result.usage
   g.costUsd = actualCost(getConfig(), pr.model, result.usage)
+  learnFromResponse(pr, result.usage)
   ctx.save(g)
   await appendLedger({ ts: Date.now(), project: project.info.name, kind: 'generation', ref: g.id, costUsd: g.costUsd }).catch(() => undefined)
 

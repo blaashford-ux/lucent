@@ -13,58 +13,22 @@ async function pickFormat(page: Page, fmt: string) {
   await page.getByRole('button', { name: 'Done' }).click()
 }
 
-test('M7: SVG and GIF generation keep the original file, export it as it is, and edits fall back to PNG', async () => {
+test('M7: output formats are png, jpeg and webp only, and a jpeg request produces a layer', async () => {
   const root = tempRoot()
-  const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p'), env: { LUCENT_TEST_DIALOG_FOLDER: join(root, 'out') } })
+  const s = await launch({ userData: join(root, 'ud'), projects: join(root, 'p') })
   const { page } = s
   await setSize(s.app, 1280, 720)
   await newProject(page, 'Formats')
-  await page.keyboard.press('Control+n')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-
-  // SVG
-  await pickFormat(page, 'svg')
-  await page.locator('#f-subject').fill('a logo')
-  await page.locator('#generate').click()
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect(page.locator('.layer')).toHaveCount(1)
-  let layer = await store<{ source: string; file: string; width: number; height: number }>(page, '(s) => s.doc.layers[0]')
-  expect(layer.source).toMatch(/\.svg$/)
-  expect(readFileSync(join(s.projects, 'Formats', layer.source), 'utf8')).toContain('<svg')
-  expect([layer.width, layer.height]).toEqual([1024, 1024]) // the layer is a raster of the SVG at the requested size
-  const raw = readdirSync(join(s.projects, 'Formats', 'raw')).filter((f) => f.endsWith('.svg'))
-  expect(raw).toHaveLength(1) // the raw response was saved as an SVG too
-
-  // export the original SVG
-  await page.keyboard.press('Control+Shift+e')
-  await page.getByRole('button', { name: 'Browse…' }).click()
-  await expect(page.getByTestId('export-original')).toContainText('SVG')
-  await page.getByRole('button', { name: 'Export original' }).click()
-  await expect.poll(() => readdirSync(join(root, 'out')).filter((f) => f.endsWith('.svg')).length).toBe(1)
-  await page.keyboard.press('Escape')
-
-  // GIF
-  await page.keyboard.press('Control+n')
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
-  await pickFormat(page, 'gif')
-  await page.locator('#f-subject').fill('a spinner')
-  await page.locator('#generate').click()
-  await page.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect(page.locator('.layer')).toHaveCount(1)
-  layer = await store(page, '(s) => s.doc.layers[0]')
-  expect(layer.source).toMatch(/\.gif$/)
-  expect(readFileSync(join(s.projects, 'Formats', layer.source)).subarray(0, 4).toString()).toBe('GIF8')
-
-  // SVG and GIF are for new images: in an edit mode they are offered as unavailable, and a stale choice goes out as PNG
-  await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+  await page.keyboard.press('Control+n'); await page.getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByRole('button', { name: 'Advanced settings' }).click()
-  await expect(page.getByLabel('Output format').locator('option[value=svg]')).toBeDisabled()
+  const opts = await page.getByLabel('Output format').locator('option').allTextContents()
+  expect(opts).toEqual(['png', 'jpeg', 'webp'])
+  await page.getByLabel('Output format').selectOption('jpeg')
   await page.getByRole('button', { name: 'Done' }).click()
-  await page.locator('#f-subject').fill('brighter')
-  await page.locator('#generate').click()
-  await expect(page.getByTestId('result-bar')).toBeVisible()
-  const last = (await gens(page))[0]
-  expect(last.request.sent.outputFormat).toBe('png')
+  await page.locator('#f-subject').fill('a logo'); await page.locator('#generate').click()
+  await expect(page.getByTestId('result-bar')).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await expect(page.locator('.layer')).toHaveCount(1)
   await s.close()
 })
 

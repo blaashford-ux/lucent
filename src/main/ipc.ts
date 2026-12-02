@@ -376,15 +376,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       p.saveDoc(doc)
       return doc
     },
-    'export:original': async ({ documentId, layerId, folder, name }) => {
-      const p = requireProject()
-      const l = p.getDoc(documentId).layers.find((x) => x.id === layerId)
-      if (!l?.source) throw Object.assign(new Error('That layer has no original SVG or GIF file.'), { code: 'invalid_request' })
-      const dest = join(folder, `${safeName(name)}${extname(l.source)}`)
-      await fs.mkdir(folder, { recursive: true })
-      await fs.copyFile(p.abs(l.source), dest)
-      return { path: dest }
-    },
     'doc:copyImage': async ({ file }) => {
       const p = requireProject()
       const png = await sharp(p.abs(file)).png().toBuffer()
@@ -492,8 +483,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       const doc: DocumentData = p.getDoc(documentId)
       const layer = await p.layerFromFile(g.files[index], (g.fields.subject.split('\n')[0] || `Result`).slice(0, 40))
       layer.generationId = g.id
-      const src = (g.request as { sources?: (string | null)[] }).sources?.[index]
-      if (src) layer.source = src
       const sc = (g.request as { scene?: { castIds: string[]; names: string[] } }).scene
       if (sc) { layer.castId = sc.castIds.length === 1 ? sc.castIds[0] : undefined; layer.name = sc.names.join(' + ').slice(0, 40) }
       const place = (g.request as { placement?: { x: number; y: number } }).placement

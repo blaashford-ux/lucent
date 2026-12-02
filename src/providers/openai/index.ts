@@ -16,6 +16,7 @@ interface ApiUsage {
   input_tokens?: number
   output_tokens?: number
   total_tokens?: number
+  input_tokens_details?: { text_tokens?: number; image_tokens?: number }
 }
 
 const sniff = (b: Buffer) =>
@@ -165,7 +166,9 @@ function errorFromBody(e: { code?: string; message?: string }) {
 }
 
 function toUsage(u: ApiUsage | undefined, partials: number): Usage {
-  return { inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0, partialImages: partials }
+  const d = u?.input_tokens_details
+  const split = d && typeof d.text_tokens === 'number' && typeof d.image_tokens === 'number' ? { textInputTokens: d.text_tokens, imageInputTokens: d.image_tokens } : {}
+  return { inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0, partialImages: partials, ...split }
 }
 
 /** Remove image bytes from the saved JSON copy; the bytes are saved as their own files. */

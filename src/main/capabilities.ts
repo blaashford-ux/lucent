@@ -38,7 +38,6 @@ export async function runCapabilityChecks(models: string[], items: string[]): Pr
       try {
         if (item === 'transparency') req.background = 'transparent'
         else if (item === 'xhigh' || item === 'max') req.quality = item
-        else if (item === 'gif' || item === 'svg') req.outputFormat = item
         const signal = new AbortController().signal
         const res =
           item === 'markup'

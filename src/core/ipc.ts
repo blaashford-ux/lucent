@@ -170,7 +170,6 @@ export interface IpcMap {
   'doc:save': [DocumentData, void]
   'doc:importImage': [{ name: string; data?: ArrayBuffer; path?: string }, DocumentData]
   'doc:pickImage': [void, string | null]
-  'export:original': [{ documentId: string; layerId: string; folder: string; name: string }, { path: string }]
   'doc:copyImage': [{ file: string }, void]
 
   'gen:run': [RunRequest, { id: string }]
@@ -210,7 +209,7 @@ export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'setup:list', 'setup:save', 'setup:update', 'setup:duplicate', 'setup:delete', 'setup:materialize', 'setup:export', 'setup:importPreview', 'setup:importApply', 'project:peek', 'ref:add', 'ref:check',
   'project:recent', 'project:create', 'project:open', 'project:current', 'project:close', 'project:rename',
   'project:duplicate', 'project:delete', 'project:reveal', 'project:pick', 'project:backup', 'project:exportAll', 'project:saveVersion',
-  'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage', 'export:original',
+  'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',
   'gen:run', 'gen:cancel', 'gen:remove', 'gen:accept', 'gen:discard', 'gen:list', 'gen:get', 'gen:favourite', 'gen:delete', 'doc:branch', 'doc:mergeDown', 'doc:flatten', 'doc:delete', 'doc:rename', 'file:read', 'layer:replacePixels',
   'spend:today', 'spend:total', 'kv:get', 'kv:set'
 ]

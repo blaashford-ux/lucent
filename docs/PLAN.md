@@ -67,21 +67,19 @@ The key constraint: a mask only guides the model, so the app must composite resu
 | Models | `gpt-image-2.6-sunburst` (detail, precise edits) and `gpt-image-2.6-flare` (speed) |
 | Endpoints | `POST /v1/images/generations` and `POST /v1/images/edits` |
 | Inputs | 1 to 16 images per edit; mask or markup applies to the first |
-| Mask | Alpha channel, same size and format as the first image, under 50 MB; shape is followed loosely |
+| Mask | PNG with an alpha channel, same size as the first image. **Fully transparent pixels (alpha 0) mark where the image is edited**; opaque pixels are kept (OpenAI SDK docs). Under 50 MB per the guide, 4 MB per the SDK docstring: keep masks small. Shape is followed loosely |
 | Markup | Transparent PNG of drawn annotations, same size as the first image; cannot be combined with a mask |
 | Size | Multiples of 16, ratio 1:3 to 3:1, longest edge 3840, 655,360 to 8,294,400 pixels |
 | Quality | `auto`, `low`, `medium`, `high`, `xhigh`, `max` |
 | Complexity | `low`, `medium`, `high` (default); low suits focused edits |
 | Background | `auto`, `opaque`, `transparent` (PNG or WebP) |
-| Output | `png`, `jpeg`, `webp`; compression 0 to 100 for JPEG and WebP; GIF; SVG on generation only |
+| Output | `png`, `jpeg`, `webp`; compression 0 to 100 for JPEG and WebP. GIF and SVG are out of scope |
 | Other | `n` 1 to 10; `partial_images` 0 to 3; `moderation` `auto` or `low` |
 | Leave out | `input_fidelity` on 2.6 edits |
 | Errors and time | `moderation_blocked` error code; complex requests can take up to 2 minutes |
-| Cost | Image output is $30 per million tokens; each partial image adds 100 output tokens |
+| Cost | Both 2.6 models: text input $5, image input $8, image output $30 per million tokens; each partial image adds 100 output tokens. Output tokens per image are not published as a table, so the app predicts them and learns the real rate from each response |
 
-The official pages disagree in places. The prompting guide lists `xhigh`, `max` and transparency for 2.6, while parts of the API reference name only 2.5. The edit reference also lists only 2.5 for markup, and says GIF and SVG work on edits where the prompting guide does not. Keep a capability table in config and verify each item with a real call in M1.
-
-I did not confirm 2.6 input token prices on an official page. Make prices editable and calculate actual spend from the `usage` field in each response. Your account may also need API Organization Verification.
+The official pages disagree in places: the guide lists `xhigh` and `max` for both 2.5 and 2.6, while the reference text names only 2.5; markup is described for 2.5 and 2.6 in the guide and only 2.5 in the reference. Keep a capability table in config and verify each item with a real call in M1. Prices were read from the two model pages on 2 December 2026; keep them editable and calculate actual spend from the `usage` field in each response. Your account may also need API Organization Verification.
 
 ## Editing features
 
@@ -119,7 +117,7 @@ Tiling also allows final images larger than the API's size limit.
 
 ### Generation and API controls
 
-Text-to-image, transparent assets, GIF and SVG share the same job panel.
+Text-to-image and transparent assets share the same job panel. The cost is predicted before Generate and shown beside the button.
 
 | Preset | Model | Quality | Complexity |
 | --- | --- | --- | --- |
@@ -249,7 +247,7 @@ Inpainting is usable at M2, and each milestone is tested before the next starts.
 | M4 Outpaint | Canvas extend, tiling, seam blending | An image expands to an exact typed size, with and without a prompt, with no visible seam on three test images |
 | M5 Library | Four asset types and styles, sheet generator, extract tools, saved setups and prompts, new project from setups | A character with five views is saved and reused, and a new project starts from saved setups without opening any history |
 | M6 Composer | Reference selection, prompt assembly, plate placement, cast in setups | Two characters hold identity and the locked style across five scenes, judged by you |
-| M7 Release | GIF and SVG, installer, backup and export, setup files, error polish | Installs on a clean Windows machine |
+| M7 Release | Installer, backup and export, setup files, error polish | Installs on a clean Windows machine |
 
 Unit-test `core/` thoroughly, especially size fitting, mask alpha and tile joins. Automated tests use only the mock provider; paid capability checks are capped at US$5.
 

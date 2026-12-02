@@ -3,7 +3,7 @@
 export type Quality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type Complexity = 'low' | 'medium' | 'high'
 export type BackgroundMode = 'auto' | 'opaque' | 'transparent'
-export type OutputFormat = 'png' | 'jpeg' | 'webp' | 'gif' | 'svg'
+export type OutputFormat = 'png' | 'jpeg' | 'webp'
 export type Moderation = 'auto' | 'low'
 export type PresetName = 'draft' | 'edit' | 'final'
 export type EditMode = 'new' | 'inpaint' | 'outpaint' | 'edit' | 'markup'
@@ -40,8 +40,6 @@ export interface Layer {
   generationId?: string
   /** Scene composer: the cast member this layer was generated for. */
   castId?: string
-  /** The original file this layer was rendered from (an SVG or GIF), kept alongside the raster layer. */
-  source?: string
 }
 
 export interface DocumentData {
@@ -103,6 +101,9 @@ export interface Usage {
   inputTokens: number
   outputTokens: number
   partialImages: number
+  /** The response splits input tokens by kind when it can; text and image tokens are priced differently. */
+  textInputTokens?: number
+  imageInputTokens?: number
 }
 
 export interface ErrorInfo {

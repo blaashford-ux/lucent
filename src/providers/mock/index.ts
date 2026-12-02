@@ -100,8 +100,6 @@ export class MockProvider implements ImageProvider {
 <text x="${w * 0.04}" y="${h * 0.95}" font-size="${Math.max(10, h * 0.04)}" fill="#fff" font-family="sans-serif">${label}</text></svg>`
     const base = sharp(Buffer.from(svg))
     if (req.kind === 'edit' && req.images?.[0]) return this.renderEdit(req, w, h, c)
-    if (req.outputFormat === 'svg') return Buffer.from(svg) // real vector output
-    if (req.outputFormat === 'gif') return base.gif().toBuffer()
     if (req.outputFormat === 'jpeg') return base.jpeg({ quality: req.compression }).toBuffer()
     if (req.outputFormat === 'webp') return base.webp({ quality: req.compression }).toBuffer()
     return base.png().toBuffer()

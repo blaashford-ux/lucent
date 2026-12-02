@@ -31,7 +31,7 @@ describe('assemblePrompt', () => {
 
 describe('cost', () => {
   it('estimates scale with quality and size', () => {
-    const base = { model: 'gpt-image-2.6-sunburst', width: 1024, height: 1024, n: 1, partialImages: 0, referenceCount: 0, promptChars: 100 }
+    const base = { model: 'gpt-image-2.6-sunburst', width: 1024, height: 1024, n: 1, partialImages: 0, inputImageMP: 0, promptChars: 100 }
     expect(estimateCost(DEFAULT_CONFIG, { ...base, quality: 'high' })).toBeGreaterThan(estimateCost(DEFAULT_CONFIG, { ...base, quality: 'low' }))
   })
   it('computes actual cost from usage incl. partial image tokens', () => {

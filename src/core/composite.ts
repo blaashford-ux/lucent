@@ -20,7 +20,11 @@ export interface PlanOptions {
 /** Steps 1 and 2 of the inpaint pipeline: bounding box + context padding, fitted to a legal API size. */
 export function planInpaint(mask: Mask, docW: number, docH: number, o: PlanOptions = {}): InpaintPlan | null {
   const sel = bounds(mask)
-  if (!sel) return null
+  return sel ? planInpaintFromBounds(sel, docW, docH, o) : null
+}
+
+/** Same plan from already-known selection bounds, so a screen can predict the request size without scanning the mask. */
+export function planInpaintFromBounds(sel: Rect, docW: number, docH: number, o: PlanOptions = {}): InpaintPlan {
   const pad = o.padding ?? 0.35
   const f = Math.ceil(o.featherPx ?? 0)
   const grown = { x: sel.x - f, y: sel.y - f, w: sel.w + 2 * f, h: sel.h + 2 * f }

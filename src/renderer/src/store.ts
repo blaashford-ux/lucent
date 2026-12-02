@@ -5,7 +5,8 @@ import type {
 } from '@core/types'
 import type { AppConfig } from '@core/config'
 import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
-import { estimateCost } from '@core/cost'
+import { estimateBreakdown, estimateCost, sumBreakdowns, type CostBreakdown } from '@core/cost'
+import { planInpaintFromBounds } from '@core/composite'
 import { fitLegalSize } from '@core/size'
 import { describePlan, placeOriginal, planOutpaint, windowFor, type Expand } from '@core/outpaint'
 import type { CastMember, PartName, SetupData } from '@core/setup'
@@ -16,6 +17,11 @@ import { markup } from './engine/markup'
 import { useTools } from './tools'
 import { api, errorInfo } from './api'
 import { captureSetup as capture, formFromSnapshot } from './setups'
+
+/** Assumed size of one reference image, in megapixels, when predicting input cost. */
+const REF_MP = 0.8
+/** Reference images a scene pass sends: the canvas, a few views per character, and a style image at most. */
+const groupRefs = (characters: number) => 1 + characters * 3
 
 export type View = 'editor' | 'library' | 'scenes' | 'setups' | 'history' | 'settings'
 
@@ -195,6 +201,7 @@ interface Store {
   flush: () => Promise<void>
   refreshSpend: () => Promise<void>
   estimate: () => number
+  estimateDetail: () => CostBreakdown
 }
 
 let toastId = 1
@@ -246,6 +253,7 @@ export const useApp = create<Store>((set, get) => ({
       set((s) => ({ jobs: { ...s.jobs, [j.id]: { ...j, receivedAt: Date.now(), partial: j.status === 'running' ? prev?.partial : undefined } } }))
       if (j.status === 'done') {
         void get().refreshSpend()
+        void api.invoke('app:getConfig', undefined).then((config) => set({ config })) // the estimate may have learned from this response
         const s = get()
         const isScene = !!(j.request as { scene?: unknown }).scene
         if (!isScene && !s.result && j.documentId === s.doc?.id && j.files.length) set({ result: { genId: j.id, index: 0 }, before: false })
@@ -375,22 +383,34 @@ export const useApp = create<Store>((set, get) => ({
   },
   setParams: (p) => get().setForm({ params: { ...get().form.params, ...p } }),
 
-  estimate: () => {
+  estimate: () => get().estimateDetail().total,
+  /**
+   * The cost predicted before Generate is pressed, split into output, text input and image input. It follows the size the API will
+   * really be asked for: the crop around a selection for inpaint, the whole image for an edit, each tile for an outpaint.
+   */
+  estimateDetail: () => {
     const { form, config, doc } = get()
+    const p = form.params
+    const promptChars = form.fields.style.length + form.fields.subject.length + form.fields.background.length
+    const refMP = (form.refs.length + form.styleRefs.length) * REF_MP
+    const mpOf = (r: { w: number; h: number }) => (r.w * r.h) / 1_000_000
+    const one = (size: { w: number; h: number }, inputMP: number, n: number, partial: number) =>
+      estimateBreakdown(config, { model: p.model, quality: p.quality, width: size.w, height: size.h, n, partialImages: partial, inputImageMP: inputMP, promptChars })
     if (form.mode === 'outpaint' && doc && form.expand.w >= doc.width && form.expand.h >= doc.height) {
       const plan = planOutpaint(doc.width, doc.height, form.expand, { maxFill: form.tile })
-      let sum = 0
-      for (const t of plan.tiles) {
+      const parts = plan.tiles.map((t) => {
         const f = windowFor(t.fill, form.expand.w, form.expand.h).fit.request
-        sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, referenceCount: 2, promptChars: form.fields.subject.length + form.fields.background.length + form.fields.style.length })
-      }
-      return sum * form.params.n
+        return one(f, mpOf(f) + refMP, 1, 0)
+      })
+      const sum = sumBreakdowns(parts)
+      return p.n > 1 ? { ...sum, total: sum.total * p.n, output: sum.output * p.n, textInput: sum.textInput * p.n, imageInput: sum.imageInput * p.n, outputTokens: sum.outputTokens * p.n } : sum
     }
-    return estimateCost(config, {
-      model: form.params.model, quality: form.params.quality, width: fitLegalSize(form.width, form.height).request.w,
-      height: fitLegalSize(form.width, form.height).request.h, n: form.params.n, partialImages: form.params.partialImages,
-      referenceCount: 0, promptChars: form.fields.style.length + form.fields.subject.length + form.fields.background.length
-    })
+    if (form.mode === 'new') return one(fitLegalSize(form.width, form.height).request, refMP, p.n, p.partialImages)
+    if (!doc) return one(fitLegalSize(form.width, form.height).request, refMP, p.n, p.partialImages)
+    let size = fitLegalSize(doc.width, doc.height).request
+    const sel = selection.bounds()
+    if ((form.mode === 'inpaint' || form.mode === 'markup') && sel) size = planInpaintFromBounds(sel, doc.width, doc.height, { padding: form.padding / 100, featherPx: useTools.getState().feather }).fit.request
+    return one(size, mpOf(size) * (form.mode === 'markup' ? 2 : 1) + refMP, p.n, p.partialImages)
   },
 
   run: async () => {
@@ -606,7 +626,7 @@ export const useApp = create<Store>((set, get) => ({
       const areas = g.map((m) => m.area ?? defaultArea(form.cast.members.indexOf(m), n))
       const sz = passRequestSize(areas, doc.width, doc.height, form.padding / 100, useTools.getState().feather)
       const f = fitLegalSize(sz.w, sz.h).request
-      sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, referenceCount: 8, promptChars: 600 })
+      sum += estimateCost(config, { model: form.params.model, quality: form.params.quality, width: f.w, height: f.h, n: 1, partialImages: 0, inputImageMP: (f.w * f.h) / 1_000_000 + REF_MP * Math.min(16, groupRefs(g.length)), promptChars: 600 })
     }
     return sum
   },

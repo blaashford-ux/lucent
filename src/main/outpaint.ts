@@ -1,6 +1,7 @@
 import sharp, { type Sharp } from 'sharp'
 import { apiMaskRgba, buildPatch, colorMatch } from '../core/composite'
 import { actualCost } from '../core/cost'
+import { learnFromResponse } from './learn'
 import { fillNearest } from '../core/fill'
 import { createMask, fillRect, type Mask } from '../core/mask'
 import { planOutpaint, tileMasks, windowFor, type Expand } from '../core/outpaint'
@@ -135,6 +136,7 @@ export async function runOutpaint(g: GenerationRecord, ctx: PipelineCtx): Promis
       usageTotal.inputTokens += result.usage.inputTokens
       usageTotal.outputTokens += result.usage.outputTokens
       const tileCost = actualCost(getConfig(), pr.model, result.usage)
+      learnFromResponse(pr, result.usage)
       g.costUsd += tileCost
       g.usage = { ...usageTotal }
       done++

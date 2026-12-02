@@ -8,7 +8,7 @@ import { Btn } from '../components/ui'
 import { usd } from '../components/format'
 import { useApp } from '../store'
 
-const CAP_ITEMS = ['transparency', 'markup', 'xhigh', 'max', 'gif', 'svg']
+const CAP_ITEMS = ['transparency', 'markup', 'xhigh', 'max']
 
 function Section(p: { title: string; children: React.ReactNode; id: string }) {
   return (
@@ -93,14 +93,18 @@ function ModelSection({ cfg }: { cfg: AppConfig }) {
   const edit = (id: string, patch: Partial<ModelCaps>) => void setConfig(cfg.models.map((m) => (m.id === id ? { ...m, ...patch } : m)))
   return (
     <Section id="s-models" title="Models, prices and capabilities">
-      <div className="muted">Prices are estimates you can edit. Real cost is calculated from each response’s usage. Input prices for 2.6 were not confirmed on an official page.</div>
+      <div className="muted">Prices come from OpenAI’s model pages and you can edit them. The real cost is calculated from each response’s usage. The cost shown before you generate is a prediction: output tokens per megapixel start as a guess and are learned from your own images.</div>
       {cfg.models.map((m) => (
         <div key={m.id} className="box col" style={{ padding: 10 }} data-testid={`model-${m.id}`}>
           <strong>{m.label}</strong> <span className="muted">{m.id}</span>
           <div className="row" style={{ flexWrap: 'wrap', gap: 16 }}>
-            <MoneyField label="Input US$ per M tokens" value={m.priceInPerM} onCommit={(n) => edit(m.id, { priceInPerM: n })} />
+            <MoneyField label="Text input US$ per M tokens" value={m.priceInPerM} onCommit={(n) => edit(m.id, { priceInPerM: n })} />
+            <MoneyField label="Image input US$ per M tokens" value={m.priceImageInPerM ?? m.priceInPerM} onCommit={(n) => edit(m.id, { priceImageInPerM: n })} />
             <MoneyField label="Output US$ per M tokens" value={m.priceOutPerM} onCommit={(n) => edit(m.id, { priceOutPerM: n })} />
             <MoneyField label="Tokens per partial image" value={m.partialTokens} onCommit={(n) => edit(m.id, { partialTokens: n })} />
+          </div>
+          <div className="muted" data-testid={`rates-${m.id}`}>
+            Output tokens per megapixel used for the prediction: {m.qualities.filter((q) => q !== 'auto').map((q) => `${q} ${m.tokensPerMP[q] ?? '?'}${(m.learned?.[q] ?? 0) > 0 ? ` (learned from ${m.learned![q]})` : ' (guess)'}`).join(' · ')}
           </div>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {CAP_ITEMS.map((c) => (
@@ -113,7 +117,7 @@ function ModelSection({ cfg }: { cfg: AppConfig }) {
       ))}
       <div className="row">
         <Btn disabledReason={running ? 'Checks are running.' : undefined} onClick={async () => {
-          if (!(await useApp.getState().ask('Run capability checks?', 'This makes a few small real API calls (about US$0.50 in total, capped at US$5 across all checks) to verify transparency, markup, xhigh, max, GIF and SVG for each model. With the mock provider nothing is sent and nothing is verified.', { confirmLabel: 'Run checks' }))) return
+          if (!(await useApp.getState().ask('Run capability checks?', 'This makes a few small real API calls (about US$0.50 in total, capped at US$5 across all checks) to verify transparency, markup, xhigh and max for each model. With the mock provider nothing is sent and nothing is verified.', { confirmLabel: 'Run checks' }))) return
           setRunning(true)
           try { setResults(await api.invoke('cap:run', { models: cfg.models.map((m) => m.id), items: CAP_ITEMS })); useApp.setState({ config: await api.invoke('app:getConfig', undefined) }) } finally { setRunning(false) }
         }}>{running ? 'Running checks…' : 'Run capability checks'}</Btn>

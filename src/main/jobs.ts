@@ -46,8 +46,8 @@ export class JobQueue {
     if (existing) return { id: existing.id } // double clicks never send twice (G3)
     const cfg = getConfig()
     const id = randomUUID()
-    // SVG and GIF are for generating a new image. Edits are composited as raster, so they go out as PNG.
-    if (req.mode !== 'new' && (req.params.outputFormat === 'svg' || req.params.outputFormat === 'gif')) req = { ...req, params: { ...req.params, outputFormat: 'png' } }
+    // Only png, jpeg and webp are offered. A leftover choice from an older version goes out as PNG.
+    if (!['png', 'jpeg', 'webp'].includes(req.params.outputFormat)) req = { ...req, params: { ...req.params, outputFormat: 'png' } }
     // Scene references from the library are copied into the project, so the project keeps its own copy (P7)
     const scene = req.scene ? { ...req.scene, refs: await Promise.all(req.scene.refs.map(async (r) => ({ ...r, key: await this.resolveRef(r.key) }))) } : undefined
     // Selection and markup are saved with the record, so any edit can be reproduced later (G7).
@@ -63,7 +63,7 @@ export class JobQueue {
         selectionFile, markupFile, scene, refs: req.refs ?? [], styleRefs: req.styleRefs ?? [], expand: req.expand, tileFill: req.tileFill, baseLayers: proj.getDoc(req.documentId).layers, baseSize: { w: proj.getDoc(req.documentId).width, h: proj.getDoc(req.documentId).height }, featherPx: req.featherPx ?? 12, padding: req.padding ?? 0.35, colorMatch: req.colorMatch ?? true, styleLock: req.styleLock ?? true,
         estimate: estimateCost(cfg, {
           model: req.params.model, quality: req.params.quality, width: req.width, height: req.height, n: req.params.n,
-          partialImages: req.params.partialImages, referenceCount: 0,
+          partialImages: req.params.partialImages, inputImageMP: req.mode === 'new' ? 0 : (req.width * req.height) / 1_000_000,
           promptChars: req.fields.style.length + req.fields.subject.length + req.fields.background.length
         })
       },

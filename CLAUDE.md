@@ -94,5 +94,6 @@ Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LU
 
 M0 to M7 are built and tested against the mock provider. No real OpenAI call has been made: `docs/API-SPEND.md` is zero.
 Not verified (see `docs/UX-CHECK.md` and `docs/DECISIONS.md`): anything that needs a real key or a Windows machine, namely the
-capability table (all items "not verified"), the Windows installer, mask polarity, prices, and GIF/SVG request options.
-The OpenAI request fields were checked against the API reference on 2026-12-02 (see DECISIONS 31) but never run against a real key.
+capability table (all items "not verified"), the Windows installer, and output tokens per image (the pre-Generate cost is a guess until real
+responses teach it). Request fields, prices and mask polarity were taken from the OpenAI docs on 2026-12-02 (DECISIONS 31-35) but never run
+against a real key. GIF and SVG are out of scope and removed.
