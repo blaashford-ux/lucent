@@ -30,12 +30,15 @@ import { safeName } from './fsutil'
 import { projectImages, sourcePng } from './gallery'
 import { createUpdates } from './updates'
 import { autoUpdater } from 'electron-updater'
+import { createWebAccess } from './web/access'
+import { ALWAYS_ALLOWED, busyElsewhere, createControl } from './web/control'
 
 type Handlers = { [K in keyof IpcMap]: (arg: IpcMap[K][0]) => Promise<IpcMap[K][1]> | IpcMap[K][1] }
 
 const SLOTS_FIRST: Record<string, string> = { character: 'face', clothing: 'front', equipment: 'main', background: 'plate', style: 'ref_1' }
 export let jobs: JobQueue
 export let updates: ReturnType<typeof createUpdates>
+export let web: ReturnType<typeof createWebAccess>
 
 let lib: Library | null = null
 export const library = () => (lib ??= new Library(join(userDataDir(), 'library')))
@@ -68,15 +71,28 @@ const dayStart = () => {
 }
 
 export function registerIpc(getWindow: () => BrowserWindow | null) {
-  jobs = new JobQueue((channel, payload) => getWindow()?.webContents.send(channel, payload), async (ref) => {
+  /** Job and update events go to the window and to every signed-in browser. */
+  const broadcast = (channel: string, payload: unknown) => {
+    getWindow()?.webContents.send(channel, payload)
+    web?.emit(channel, payload)
+  }
+  const control = createControl((id) => {
+    if (id === 'desktop') getWindow()?.webContents.send('control:lost')
+    else web?.emit('control:lost', null, id)
+  })
+  jobs = new JobQueue(broadcast, async (ref) => {
     if (!ref.startsWith('l:')) return ref
     const abs = library().abs(ref.slice(2))
     return `p:${await requireProject().saveFile('refs', basename(abs), await fs.readFile(abs))}`
   })
 
-  updates = createUpdates(app.isPackaged && !isTest ? autoUpdater : null, (s) => getWindow()?.webContents.send('update:state', s), () => jobs.runningCount() > 0)
+  updates = createUpdates(app.isPackaged && !isTest ? autoUpdater : null, (s) => broadcast('update:state', s), () => jobs.runningCount() > 0)
 
   const h: Handlers = {
+    'web:status': () => web.status(),
+    'web:configure': (p) => web.configure(p),
+    'web:takeControl': () => control.take('desktop'),
+    'web:released': () => control.release('desktop'),
     'update:status': () => updates.status(),
     'update:check': () => updates.check(),
     'update:download': () => updates.download(),
@@ -254,8 +270,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       if (out.keep) out.keep.refs = await Promise.all(out.keep.refs.map(conv))
       return out
     },
-    'setup:export': async ({ ids }) => {
-      let path = process.env.LUCENT_TEST_DIALOG_SAVE
+    'setup:export': async ({ ids, path: given }) => {
+      let path = given ?? process.env.LUCENT_TEST_DIALOG_SAVE
       if (!path) {
         const r = await dialog.showSaveDialog(getWindow()!, { title: 'Export setups', defaultPath: ids.length === 1 ? `${safeName(library().getSetup(ids[0])?.name ?? 'setup')}.imgsetup` : 'setups.imgsetup', filters: [{ name: 'Lucent setups', extensions: ['imgsetup'] }] })
         if (r.canceled || !r.filePath) return null
@@ -264,8 +280,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       await writeFileAtomic(path, await library().packSetups(ids))
       return { path }
     },
-    'setup:importPreview': async () => {
-      let path = process.env.LUCENT_TEST_DIALOG_SETUP_FILE
+    'setup:importPreview': async (arg) => {
+      let path = arg?.path ?? process.env.LUCENT_TEST_DIALOG_SETUP_FILE
       if (!path) {
         const r = await dialog.showOpenDialog(getWindow()!, { title: 'Import setups', properties: ['openFile'], filters: [{ name: 'Lucent setups', extensions: ['imgsetup'] }] })
         if (r.canceled) return null
@@ -559,6 +575,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
   for (const ch of INVOKE_CHANNELS) {
     ipcMain.handle(ch, async (_e, arg) => {
       try {
+        if (!ALWAYS_ALLOWED.has(ch) && control.holder() !== 'desktop') throw busyElsewhere()
+        // Only the network side may name files for these two; the window always goes through a system dialog.
+        if (ch === 'setup:export') arg = { ids: arg.ids }
+        if (ch === 'setup:importPreview') arg = undefined
         return await (h[ch] as (a: unknown) => unknown)(arg)
       } catch (err) {
         const info = toErrorInfo(err)
@@ -568,6 +588,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       }
     })
   }
+  web = createWebAccess(userDataDir(), {
+    staticDir: join(__dirname, '../renderer'),
+    control,
+    invoke: async (ch, arg) => (h[ch] as (a: unknown) => unknown)(arg),
+    fileRoot: (kind) => (kind === 'lib' ? join(userDataDir(), 'library') : currentProject()?.folder),
+    recentFolders: async () => (await recentProjects()).map((r) => r.folder)
+  })
+
   return h
 }
 

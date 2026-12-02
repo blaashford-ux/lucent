@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { handleKey, isTyping } from './commands'
 import { useApp } from './store'
+import { api, errorInfo, isWeb } from './api'
+import { connectWeb } from './web'
 import './styles.css'
 
 window.addEventListener('keydown', (e) => {
@@ -30,7 +32,16 @@ window.addEventListener('paste', async (e) => {
   await useApp.getState().importImage({ name: 'pasted', data: await f.arrayBuffer() })
 })
 
-// W6: a crash or restart loses nothing: autosave is continuous, and the pending save is flushed on close.
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
-void useApp.getState().init()
+async function boot() {
+  if (isWeb) {
+    await connectWeb()
+    // refusals ("do this on the PC") come from buttons that do not expect to fail
+    window.addEventListener('unhandledrejection', (e) => useApp.getState().toast({ kind: 'info', text: errorInfo(e.reason).details || errorInfo(e.reason).message }))
+  }
+  await api.invoke('web:takeControl', undefined) // opening a screen moves the work to it
+  // W6: a crash or restart loses nothing: autosave is continuous, and the pending save is flushed on close.
+  createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+  await useApp.getState().init()
+}
+void boot()
 ;(window as unknown as { __store: typeof useApp }).__store = useApp

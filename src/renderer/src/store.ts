@@ -133,6 +133,8 @@ interface Store {
   redoStack: HistoryEntry[]
   dirtySinceVersion: boolean
   dirtyUnsaved: boolean
+  /** Another screen has taken over; this one saves nothing until it takes control back. */
+  locked: boolean
   spendToday: number
   /** Everything this project has cost, including steps later deleted from History. */
   projectSpent: number
@@ -252,6 +254,7 @@ export const useApp = create<Store>((set, get) => ({
   redoStack: [],
   dirtySinceVersion: false,
   dirtyUnsaved: false,
+  locked: false,
   spendToday: 0,
   projectSpent: 0,
   toasts: [],
@@ -277,6 +280,10 @@ export const useApp = create<Store>((set, get) => ({
       }
       if (j.status === 'failed' || j.status === 'cancelled') void get().refreshSpend()
       if (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') { const sg = sigOf.get(j.id); if (sg) { pendingSigs.delete(sg); sigOf.delete(j.id) } }
+    })
+    api.on('control:lost', () => {
+      // save first, while this screen still may
+      void get().flush().finally(() => { set({ locked: true }); void api.invoke('web:released', undefined) })
     })
     api.on('update:state', (update) => set({ update, updateHidden: false }))
     void api.invoke('update:status', undefined).then((update) => set({ update }))
@@ -909,6 +916,7 @@ export const useApp = create<Store>((set, get) => ({
     }
   },
   flush: async () => {
+    if (get().locked) return
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
     if (formTimer) { clearTimeout(formTimer); formTimer = null }
     const { doc, form } = get()

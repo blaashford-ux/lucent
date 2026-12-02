@@ -39,6 +39,8 @@ Vitest, Playwright, electron-builder. Layout: `src/{main,preload,renderer,core,p
 - Only the main process touches the API key, network and files. Encrypt the key
   with `safeStorage`. Never log it, commit it or send it to the renderer.
 - Context isolation and sandboxing on.
+- Web access: any new IPC channel is reachable from a browser unless `src/main/web/policy.ts` blocks it. Check each new one,
+  especially if it takes a path or folder.
 - A mask only guides the model. Composite locally so pixels outside the feathered
   selection stay byte-identical.
 - Never overwrite a source image. Save the raw API response before processing.
@@ -92,7 +94,7 @@ Test switches (environment): `LUCENT_TEST=1`, `LUCENT_PROVIDER=mock|openai`, `LU
   prompt assembly, cost, setups (capture, apply, merge), the scene composer, errors.
 - `src/providers/`: `ImageProvider`, the OpenAI provider and the offline mock used by every automated test.
 - `src/main/`: job queue and pipelines (`pipeline.ts`, `inpaint.ts`, `outpaint.ts`), project store, shared library
-  (`library.ts`), secrets, export, IPC.
+  (`library.ts`), secrets, export, IPC, and web access (`web/`; the browser side is `src/renderer/src/web.ts`).
 - `src/renderer/`: React views, Konva canvas, Zustand store, selection and markup engines.
 
 ## Status

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { AppConfig, ModelCaps } from '@core/config'
 import type { CapabilityResult, LedgerSummary } from '@core/ipc'
 import type { PresetName } from '@core/types'
-import { api } from '../api'
+import { api, isWeb } from '../api'
+import { WebAccessSection } from '../components/WebAccess'
 import { commands, formatKey, keysFor, normaliseKey, shortcutLabel } from '../commands'
 import { Btn } from '../components/ui'
 import { usd } from '../components/format'
@@ -177,7 +178,9 @@ export function Settings() {
     <div className="center" style={{ overflow: 'auto', padding: 20 }} data-testid="view-settings">
       <div className="col" style={{ maxWidth: 860, width: '100%', margin: '0 auto', gap: 14 }}>
         <h2 style={{ margin: 0 }}>Settings</h2>
-        <KeySection />
+        {isWeb && <div className="muted">The API key, provider, spend limits and folders can only be changed on the PC running Lucent.</div>}
+        {!isWeb && <KeySection />}
+        {!isWeb && <WebAccessSection />}
         <Section id="s-provider" title="Provider">
           <label className="row">
             <input type="checkbox" checked={config.provider === 'mock'} disabled={info?.testMode && false} onChange={(e) => void setCfg({ provider: e.target.checked ? 'mock' : 'openai' })} />

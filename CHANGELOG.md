@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 - 2026-12-03
+
+- Web access (Settings): use Lucent from a browser on another device over Tailscale, with a password. The PC keeps the API key, files and queue, and must be on with Lucent open.
+- One screen works at a time. The other saves, shows "in use", and can take control back.
+- From a browser, Open image uploads from that device and Export downloads to it. The API key, provider, spend limits, folders, deleting projects, backups and updates stay on the PC.
+
+Not verified: a second physical device over Tailscale, phones and tablets (no touch layout), and the Windows firewall prompt.
+
 ## 0.2.1 - 2026-12-03
 
 - Updates from GitHub releases: the installed app looks shortly after start (and from Help > Check for updates), then downloads and installs only when you click. Versions up to 0.2.0 have no updater, so install the next one by hand once.

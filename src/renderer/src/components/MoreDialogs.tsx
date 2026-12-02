@@ -3,7 +3,7 @@ import { buildRequest } from '@core/request'
 import { findModel, formatUsd } from '@core/cost'
 import { describeRequest } from '@providers/openai/body'
 import type { BackgroundMode, Complexity, GenParams, Moderation, OutputFormat, Quality } from '@core/types'
-import { api } from '../api'
+import { api, isWeb } from '../api'
 import { useApp } from '../store'
 import { Btn, Modal, NumberField } from './ui'
 
@@ -119,10 +119,10 @@ export function ExportDialog() {
   const ratio = doc.width / doc.height
   const alphaOk = format !== 'jpeg'
   const go = async () => {
-    if (!folder) { setErr('Choose a folder first.'); return }
+    if (!folder && !isWeb) { setErr('Choose a folder first.'); return }
     const ext = format === 'jpeg' ? 'jpg' : format
     const target = `${folder.replace(/[\\/]$/, '')}${folder.includes('\\') ? '\\' : '/'}${name}.${ext}`
-    if (await api.invoke('file:exists', { path: target })) {
+    if (!isWeb && await api.invoke('file:exists', { path: target })) {
       if (!(await ask('Replace the existing file?', `${target} already exists.`, { confirmLabel: 'Replace', danger: true }))) return
     }
     try {
@@ -137,9 +137,11 @@ export function ExportDialog() {
       <div className="col" data-testid="export-dialog">
         <label className="lab" htmlFor="ex-name">File name</label>
         <input id="ex-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} />
-        <span className="lab">Folder</span>
-        <div className="row"><input aria-label="Folder" readOnly style={{ flex: 1 }} value={folder} placeholder="Choose a folder" />
-          <Btn onClick={async () => { const f = await api.invoke('dialog:folder', { title: 'Export folder' }); if (f) setFolder(f) }}>Browse…</Btn></div>
+        {isWeb ? <div className="muted">The file downloads to this device.</div> : <>
+          <span className="lab">Folder</span>
+          <div className="row"><input aria-label="Folder" readOnly style={{ flex: 1 }} value={folder} placeholder="Choose a folder" />
+            <Btn onClick={async () => { const f = await api.invoke('dialog:folder', { title: 'Export folder' }); if (f) setFolder(f) }}>Browse…</Btn></div>
+        </>}
         <div className="row" style={{ flexWrap: 'wrap', gap: 14, alignItems: 'flex-end' }}>
           <label className="col" style={{ gap: 2 }}><span className="lab">Format</span>
             <select aria-label="Format" value={format} onChange={(e) => setFormat(e.target.value as 'png')}><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label>

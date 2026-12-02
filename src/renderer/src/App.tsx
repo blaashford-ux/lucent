@@ -17,6 +17,7 @@ import { Scenes } from './views/Scenes'
 import { Welcome } from './views/Welcome'
 import { Images } from './views/Images'
 import { UpdateBar } from './components/UpdateBar'
+import { InUseElsewhere } from './components/InUseElsewhere'
 
 const NAV: { id: View; label: string }[] = [
   { id: 'editor', label: 'Editor' },
@@ -67,6 +68,7 @@ export function App() {
         </div>
       )}
       <Dialogs />
+      <InUseElsewhere />
     </div>
   )
 }

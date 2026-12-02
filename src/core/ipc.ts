@@ -16,6 +16,7 @@ import type { Expand } from './outpaint'
 import type { Asset, AssetType } from './library'
 import type { SetupData, SetupRecord } from './setup'
 import type { UpdateState } from './updates'
+import type { WebStatus } from './web'
 
 export interface RunRequest {
   /** Client-generated id; the same id is never queued twice (G3). */
@@ -164,8 +165,8 @@ export interface IpcMap {
   'setup:duplicate': [{ id: string }, SetupRecord]
   'setup:delete': [{ id: string }, void]
   'setup:materialize': [{ parts: SetupData }, SetupData]
-  'setup:export': [{ ids: string[] }, { path: string } | null]
-  'setup:importPreview': [void, { path: string; items: ImportPreviewItem[] } | null]
+  'setup:export': [{ ids: string[]; path?: string }, { path: string } | null]
+  'setup:importPreview': [{ path: string } | void, { path: string; items: ImportPreviewItem[] } | null]
   'setup:importApply': [{ path: string; decisions: Record<string, ImportDecision> }, { imported: number; skipped: number }]
   'project:peek': [{ folder: string }, { name: string; form: string | null; style: string; dpi: number }]
   'ref:check': [{ refs: string[] }, boolean[]]
@@ -221,6 +222,12 @@ export interface IpcMap {
   'update:check': [void, UpdateState]
   'update:download': [void, UpdateState]
   'update:install': [void, UpdateState]
+
+  'web:status': [void, WebStatus]
+  'web:configure': [{ enabled: boolean; port: number; password?: string }, WebStatus]
+  /** This screen starts working; the one that was in use saves and stands aside. */
+  'web:takeControl': [void, void]
+  'web:released': [void, void]
 }
 
 export interface EventMap {
@@ -230,6 +237,7 @@ export interface EventMap {
   'menu:command': { id: string }
   'app:before-close': void
   'update:state': UpdateState
+  'control:lost': void
 }
 
 export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
@@ -242,9 +250,9 @@ export const INVOKE_CHANNELS: (keyof IpcMap)[] = [
   'doc:list', 'doc:create', 'doc:open', 'doc:save', 'doc:importImage', 'doc:pickImage', 'doc:copyImage',
   'gen:run', 'gen:cancel', 'gen:remove', 'gen:accept', 'gen:discard', 'gen:list', 'gen:get', 'gen:favourite', 'gen:delete', 'doc:branch', 'doc:mergeDown', 'doc:flatten', 'doc:delete', 'doc:rename', 'file:read', 'layer:replacePixels',
   'spend:today', 'spend:total', 'kv:get', 'kv:set',
-  'project:images', 'ref:fromProject', 'doc:fromProjectImage', 'update:status', 'update:check', 'update:download', 'update:install'
+  'project:images', 'ref:fromProject', 'doc:fromProjectImage', 'update:status', 'update:check', 'update:download', 'update:install', 'web:status', 'web:configure', 'web:takeControl', 'web:released'
 ]
-export const EVENT_CHANNELS: (keyof EventMap)[] = ['job:update', 'job:partial', 'job:error', 'menu:command', 'app:before-close', 'update:state']
+export const EVENT_CHANNELS: (keyof EventMap)[] = ['job:update', 'job:partial', 'job:error', 'menu:command', 'app:before-close', 'update:state', 'control:lost']
 
 export interface LucentApi {
   invoke<K extends keyof IpcMap>(channel: K, arg: IpcMap[K][0]): Promise<IpcMap[K][1]>

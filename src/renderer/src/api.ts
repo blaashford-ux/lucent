@@ -35,7 +35,10 @@ export const api: LucentApi = {
   on: (channel, cb) => window.lucent.on(channel, cb)
 }
 
-export const fileUrl = (rel: string) => `lucent-file://p/${rel.split('/').map(encodeURIComponent).join('/')}`
-export const libUrl = (rel: string) => `lucent-file://lib/${rel.split('/').map(encodeURIComponent).join('/')}`
+/** True in a browser: there is no preload bridge. Read once, before web.ts installs its own. */
+export const isWeb = typeof window !== 'undefined' && !window.lucent
+const filesAt = (host: 'p' | 'lib', rel: string) => `${isWeb ? `/files/${host}` : `lucent-file://${host}`}/${rel.split('/').map(encodeURIComponent).join('/')}`
+export const fileUrl = (rel: string) => filesAt('p', rel)
+export const libUrl = (rel: string) => filesAt('lib', rel)
 /** URL of a reference: "p:refs/x.png" lives in the project, "l:setups/..." in the shared library. */
 export const refUrl = (ref: string) => (ref.startsWith('l:') ? libUrl(ref.slice(2)) : fileUrl(ref.replace(/^p:/, '')))

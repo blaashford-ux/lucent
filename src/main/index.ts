@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electr
 import { join } from 'node:path'
 import { registerHandler, registerScheme } from './protocol'
 import { flushState, getState, setState } from './state'
-import { jobs, registerIpc, updates } from './ipc'
+import { jobs, registerIpc, updates, web } from './ipc'
 import { currentProject, openProject } from './project'
 
 if (process.env.LUCENT_USER_DATA) app.setPath('userData', process.env.LUCENT_USER_DATA)
@@ -136,6 +136,7 @@ app.whenReady().then(async () => {
     }
   }
   createWindow()
+  void web.start() // does nothing unless web access was switched on in Settings
   // Look for a newer release shortly after start. It only tells the user; nothing downloads by itself.
   setTimeout(() => void updates.check(), 3000)
   app.on('activate', () => {
