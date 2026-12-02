@@ -25,9 +25,9 @@ export function toApiFields(r: ProviderRequest): Record<string, unknown> {
 export function describeRequest(r: ProviderRequest): Record<string, unknown> {
   const out: Record<string, unknown> = { endpoint: r.kind === 'edit' ? 'POST /v1/images/edits' : 'POST /v1/images/generations', ...toApiFields(r) }
   if (r.kind === 'edit') {
-    out['image[]'] = `${r.images?.length ?? 0} file(s); the first is the base image`
-    if (r.mask) out.mask = 'alpha PNG, same size as image 1'
-    if (r.markup) out.markup = 'transparent PNG, same size as image 1'
+    out.images = `${r.images?.length ?? 0} image(s) as data URLs; the first is the base image`
+    if (r.mask) out.mask = '{ image_url }: alpha PNG, same size as image 1'
+    if (r.markup) out.markup = '{ image_url }: transparent PNG, same size as image 1'
   }
   return out
 }

@@ -64,20 +64,22 @@ describe('OpenAIProvider', () => {
     expect(toApiFields(req({ outputFormat: 'jpeg', compression: 70 })).output_compression).toBe(70)
     expect(toApiFields(req({ outputFormat: 'webp' })).output_compression).toBe(80)
   })
-  it('sends edits as multipart with images, mask and no input_fidelity', async () => {
+  it('sends edits as JSON with images, mask and no input_fidelity', async () => {
     mode = 'ok'
     await prov().edit(req({ kind: 'edit', images: [PNG, PNG, PNG], mask: PNG }), ctx())
     expect(last!.url).toBe('/v1/images/edits')
-    expect(last!.headers['content-type']).toMatch(/multipart\/form-data/)
-    const s = last!.body.toString('latin1')
-    expect((s.match(/name="image\[\]"/g) ?? []).length).toBe(3)
-    expect(s).toContain('name="mask"')
-    expect(s).not.toContain('input_fidelity')
+    expect(last!.headers['content-type']).toMatch(/application\/json/)
+    const j = JSON.parse(last!.body.toString())
+    expect(j.images).toHaveLength(3)
+    expect(j.images[0].image_url).toMatch(/^data:image\/png;base64,/)
+    expect(j.mask.image_url).toMatch(/^data:image\/png;base64,/)
+    expect(j.markup).toBeUndefined()
+    expect(j.input_fidelity).toBeUndefined()
   })
   it('sends markup, and refuses mask + markup together, more than 16 images, or none', async () => {
     mode = 'ok'
     await prov().edit(req({ kind: 'edit', images: [PNG], markup: PNG }), ctx())
-    expect(last!.body.toString('latin1')).toContain('name="markup"')
+    expect(JSON.parse(last!.body.toString()).markup.image_url).toMatch(/^data:image\/png;base64,/)
     expect(() => prov().edit(req({ kind: 'edit', images: [PNG], mask: PNG, markup: PNG }), ctx())).toThrow(/cannot be combined/)
     expect(() => prov().edit(req({ kind: 'edit', images: Array(17).fill(PNG) }), ctx())).toThrow(/at most 16/)
     expect(() => prov().edit(req({ kind: 'edit', images: [] }), ctx())).toThrow(/at least one/)

@@ -32,10 +32,11 @@ export interface AppConfig {
   confirmAbove: number
 }
 
-const caps = (id: string, label: string, priceIn: number): ModelCaps => ({
+/** The API reference lists xhigh and max for the 2.5 models only. */
+const caps = (id: string, label: string, priceIn: number, extraQualities = false): ModelCaps => ({
   id,
   label,
-  qualities: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
+  qualities: extraQualities ? ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] : ['auto', 'low', 'medium', 'high'],
   complexity: true,
   transparency: true,
   markup: true,
@@ -54,7 +55,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   // Input prices for 2.6 were not confirmed on an official page: editable, shown as estimates.
   models: [
     caps('gpt-image-2.6-sunburst', 'Sunburst (detail, precise edits)', 5),
-    caps('gpt-image-2.6-flare', 'Flare (speed)', 5)
+    caps('gpt-image-2.6-flare', 'Flare (speed)', 5),
+    caps('gpt-image-2.5-sunburst', 'Sunburst 2.5 (xhigh and max quality)', 5, true),
+    caps('gpt-image-2.5-flare', 'Flare 2.5 (speed, xhigh and max quality)', 5, true)
   ],
   spendLimitJob: 1,
   spendLimitDay: 10,

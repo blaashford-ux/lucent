@@ -51,32 +51,28 @@ export class OpenAIProvider implements ImageProvider {
   }
 
   generate(req: ProviderRequest, ctx: ProviderContext) {
-    return this.send('/v1/images/generations', req, ctx, 'json')
+    return this.send('/v1/images/generations', req, ctx, 'generate')
   }
   edit(req: ProviderRequest, ctx: ProviderContext) {
     if (!req.images?.length) throw new ProviderError('invalid_request', 'An edit needs at least one image.')
     if (req.images.length > 16) throw new ProviderError('invalid_request', 'An edit takes at most 16 images.')
     if (req.mask && req.markup) throw new ProviderError('invalid_request', 'Mask and markup cannot be combined.')
-    return this.send('/v1/images/edits', req, ctx, 'multipart')
+    return this.send('/v1/images/edits', req, ctx, 'edit')
   }
 
-  private async send(path: string, req: ProviderRequest, ctx: ProviderContext, kind: 'json' | 'multipart'): Promise<ProviderResult> {
+  private async send(path: string, req: ProviderRequest, ctx: ProviderContext, kind: 'generate' | 'edit'): Promise<ProviderResult> {
     const t0 = Date.now()
     const fields = toApiFields(req)
-    let body: BodyInit
-    let headers: Record<string, string>
-    if (kind === 'json') {
-      body = JSON.stringify(fields)
-      headers = this.headers({ 'Content-Type': 'application/json' })
-    } else {
-      const fd = new FormData()
-      for (const [k, v] of Object.entries(fields)) fd.append(k, String(v))
-      req.images!.forEach((img, i) => fd.append('image[]', new Blob([new Uint8Array(img)], { type: `image/${sniff(img)}` }), `image${i + 1}.${sniff(img)}`))
-      if (req.mask) fd.append('mask', new Blob([new Uint8Array(req.mask)], { type: 'image/png' }), 'mask.png')
-      if (req.markup) fd.append('markup', new Blob([new Uint8Array(req.markup)], { type: 'image/png' }), 'markup.png')
-      body = fd
-      headers = this.headers()
+    // Both endpoints take a JSON body. Edits send images, mask and markup as base64 data URLs ({ image_url }), as the API reference documents.
+    const dataUrl = (b: Buffer) => `data:image/${sniff(b)};base64,${b.toString('base64')}`
+    const payload: Record<string, unknown> = { ...fields }
+    if (kind === 'edit') {
+      payload.images = req.images!.map((img) => ({ image_url: dataUrl(img) }))
+      if (req.mask) payload.mask = { image_url: dataUrl(req.mask) }
+      if (req.markup) payload.markup = { image_url: dataUrl(req.markup) }
     }
+    const body: BodyInit = JSON.stringify(payload)
+    const headers = this.headers({ 'Content-Type': 'application/json' })
     const timeoutSignal = AbortSignal.timeout(this.timeout)
     const signal = AbortSignal.any([ctx.signal, timeoutSignal])
     let res: Response
