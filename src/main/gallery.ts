@@ -1,3 +1,4 @@
+import { isLibraryMode } from '../core/types'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -49,9 +50,9 @@ export async function projectImages(project: Project): Promise<ProjectImage[]> {
     await add({ id: `doc:${d.id}`, kind: 'image', label: d.name, source: { documentId: d.id } }, () => sourcePng(project, { documentId: d.id }))
   }
   for (const g of project.listGens(undefined, 100000)) {
-    if (g.status !== 'done' || (g.mode !== 'new' && g.mode !== 'edit')) continue
+    if (g.status !== 'done' || (g.mode !== 'new' && g.mode !== 'edit' && !isLibraryMode(g.mode))) continue
     for (const [i, rel] of g.files.entries()) {
-      const label = `${names.get(g.documentId ?? '') ?? 'Result'}: result${g.files.length > 1 ? ` ${i + 1}` : ''}`
+      const label = `${names.get(g.documentId ?? '') ?? (isLibraryMode(g.mode) ? g.fields.subject : 'Result')}: result${g.files.length > 1 ? ` ${i + 1}` : ''}`
       await add({ id: `gen:${g.id}:${i}`, kind: 'result', label, source: { rel } }, () => fs.readFile(inProject(project, rel)))
     }
   }

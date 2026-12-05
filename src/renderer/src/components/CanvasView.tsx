@@ -12,7 +12,8 @@ import { selection, useSelectionVersion } from '../engine/selection'
 import { markup, useMarkupVersion } from '../engine/markup'
 import { preview } from '../engine/preview'
 import type { Combine } from '@core/mask'
-import { Empty } from './ui'
+import { Btn, Empty } from './ui'
+import { byId } from '../commands'
 
 function checker(): HTMLCanvasElement {
   const c = document.createElement('canvas')
@@ -429,7 +430,12 @@ export function CanvasView() {
           <button type="button" style={{ marginLeft: 10 }} onClick={() => void api.invoke('project:reveal', { folder: useApp.getState().project!.folder })}>Show project in Explorer</button>
         </div>
       )}
-      {!doc && <Empty title="No image open">Create a new image (Ctrl+N), open one (Ctrl+O), or drop an image file here.</Empty>}
+      {!doc && (
+        <Empty title="No image open">
+          Create a new image (Ctrl+N), open one (Ctrl+O), or drop an image file here.
+          <div style={{ marginTop: 10 }}><Btn className="primary" onClick={() => void byId('file.openImage').run()}>Upload image…</Btn></div>
+        </Empty>
+      )}
       {doc && emptyDoc && !result && (
         <div className="empty" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           <h3>Empty canvas</h3>

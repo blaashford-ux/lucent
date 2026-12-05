@@ -201,7 +201,8 @@ export interface IpcMap {
   'gen:list': [{ documentId?: string; limit?: number }, GenerationRecord[]]
   'gen:get': [{ id: string }, GenerationRecord | null]
   'gen:delete': [{ id: string }, void]
-  'doc:branch': [{ genId: string; index: number; name?: string }, DocumentData]
+  /** With `reuse`, an image that already shows this version is returned instead of a new one. */
+  'doc:branch': [{ genId: string; index: number; name?: string; reuse?: boolean }, DocumentData]
   'doc:mergeDown': [{ documentId: string; layerId: string }, DocumentData]
   'doc:flatten': [{ documentId: string }, DocumentData]
   'doc:delete': [{ id: string }, void]

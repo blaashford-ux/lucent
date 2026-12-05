@@ -17,6 +17,7 @@ import { Scenes } from './views/Scenes'
 import { Welcome } from './views/Welcome'
 import { Images } from './views/Images'
 import { UpdateBar } from './components/UpdateBar'
+import { JobsBar } from './components/JobsBar'
 import { InUseElsewhere } from './components/InUseElsewhere'
 
 const NAV: { id: View; label: string }[] = [
@@ -53,6 +54,7 @@ export function App() {
         <Btn title="Redo" shortcut="Ctrl+Y" disabledReason={isEnabled(redo) === true ? undefined : String(isEnabled(redo))} onClick={() => void redo.run()}>Redo</Btn>
         {project && <span style={{ marginLeft: 16 }}><ImageSwitcher /></span>}
         <span className="title" data-testid="title">{project ? `${[project.name, doc?.name].filter(Boolean).join(' / ')}${dirtySinceVersion ? ' (unsaved version)' : ''}${busy ? ' · working…' : ''}` : 'Lucent'}</span>
+        {project && <Btn title="Upload an image to edit it" shortcut="Ctrl+O" onClick={() => { setView('editor'); void byId('file.openImage').run() }}>Upload image</Btn>}
         <Btn title="Export" shortcut="Ctrl+Shift+E" disabledReason={isEnabled(exp) === true ? undefined : String(isEnabled(exp))} onClick={() => void exp.run()}>Export</Btn>
       </div>
       <UpdateBar />
@@ -68,6 +70,7 @@ export function App() {
         </div>
       )}
       <Dialogs />
+      <JobsBar />
       <InUseElsewhere />
     </div>
   )

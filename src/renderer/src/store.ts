@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import type {
-  AppState, DocSummary, DocumentData, EditMode, ErrorInfo, GenParams, GenerationRecord, Layer, PresetName, ProjectInfo, PromptFields,
+  AppState, DocSummary, DocumentData, EditMode, ErrorInfo, GenParams, Moderation, GenerationRecord, Layer, PresetName, ProjectInfo, PromptFields,
   RecentProject
 } from '@core/types'
+import { isLibraryMode } from '@core/types'
 import type { AppConfig } from '@core/config'
 import { DEFAULT_CONFIG, paramsForPreset } from '@core/config'
 import { estimateBreakdown, estimateCost, sumBreakdowns, type CostBreakdown } from '@core/cost'
@@ -32,6 +33,8 @@ export interface FormState {
   keeps: string[]
   preset: PresetName
   params: GenParams
+  /** This image's own moderation setting; unset follows the global one. */
+  moderation?: Moderation
   width: number
   height: number
   ratioLock: boolean
@@ -186,6 +189,9 @@ interface Store {
   deleteGen: (genId: string) => Promise<void>
   toggleFavourite: (genId: string) => Promise<void>
   reopenResult: (genId: string) => void
+  /** Show an earlier version in the Editor, as an image of its own, so it can be exported or worked on. */
+  openVersion: (genId: string, index?: number) => Promise<void>
+  openPicture: (img: ProjectImage) => Promise<void>
   compare: { open: boolean; a: string; b: string; mode: 'slider' | 'side' }
   setCompare: (p: Partial<Store['compare']>) => void
   focusGen: string | null
@@ -290,6 +296,8 @@ export const useApp = create<Store>((set, get) => ({
     api.on('job:partial', (p) => set((s) => (s.jobs[p.id] ? { jobs: { ...s.jobs, [p.id]: { ...s.jobs[p.id], partial: p.dataUrl } } } : s)))
     api.on('job:error', ({ id, error }) => {
       if (error.code === 'cancelled') return
+      const job = get().jobs[id]
+      if (job && isLibraryMode(job.mode)) return // the Library dialog that asked shows its own error
       get().toast({ kind: 'error', text: error.message, error, retry: error.retryable ? () => void get().retryJob(id) : undefined })
     })
     if (cur) await get().applyOpen(cur)
@@ -339,11 +347,14 @@ export const useApp = create<Store>((set, get) => ({
     const doc = await api.invoke('doc:open', { id })
     let form: FormState = { ...DEFAULT_FORM, width: doc.width, height: doc.height }
     const defaults = get().projectDefaults
+    let saved: string | null = null
     try {
-      const saved = await api.invoke('kv:get', { key: `form:${id}` })
+      saved = await api.invoke('kv:get', { key: `form:${id}` })
       if (saved) form = { ...form, ...JSON.parse(saved) }
       else if (defaults) form = formFromSnapshot(form, defaults) // a new image starts from the project's settings
     } catch { /* fall back to defaults */ }
+    // A picture opened for the first time (upload, branch, version) is there to be edited. New would ignore it.
+    if (!saved && doc.layers.length) form = { ...form, mode: 'inpaint' }
     formDoc = id
     set({ doc, form, result: null, undoStack: [], redoStack: [], selectedLayer: doc.layers.at(-1)?.id ?? null, fit: true, dirtySinceVersion: false })
     const gens = await api.invoke('gen:list', { documentId: id, limit: 50 })
@@ -499,7 +510,7 @@ export const useApp = create<Store>((set, get) => ({
     extra.refs = form.refs
     extra.styleRefs = form.styleRefs
     const started = await api.invoke('gen:run', {
-      clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: form.params,
+      clientId: uid(), documentId: doc.id, mode: form.mode, parentId: doc.layers.at(-1)?.generationId ?? null, fields: form.fields, params: runParams(),
       width: form.mode === 'new' ? form.width : form.mode === 'outpaint' ? form.expand.w : doc.width, height: form.mode === 'new' ? form.height : form.mode === 'outpaint' ? form.expand.h : doc.height, keeps: form.keeps, ...extra
     })
     return started.id
@@ -530,13 +541,13 @@ export const useApp = create<Store>((set, get) => ({
   },
   retryJob: async (id) => {
     const g = get().jobs[id] ?? (await api.invoke('gen:get', { id }))
-    if (!g) return
+    if (!g || isLibraryMode(g.mode)) return
     if (g.error?.code === 'timeout') {
       const ok = await get().ask('Retry after a timeout?', 'The first request may already have been billed. Retrying sends a new request that is billed again.', { confirmLabel: 'Retry anyway' })
       if (!ok) return
     }
     const r = g.request as { width: number; height: number; params: GenParams; keeps: string[] }
-    await api.invoke('gen:run', { clientId: uid(), documentId: g.documentId ?? '', mode: g.mode, fields: g.fields, params: r.params, width: r.width, height: r.height, keeps: r.keeps, parentId: g.parentId })
+    await api.invoke('gen:run', { clientId: uid(), documentId: g.documentId ?? '', mode: g.mode as EditMode, fields: g.fields, params: r.params, width: r.width, height: r.height, keeps: r.keeps, parentId: g.parentId })
   },
   cancelJob: async (id) => {
     const j = get().jobs[id]
@@ -670,7 +681,7 @@ export const useApp = create<Store>((set, get) => ({
       const { id } = await api.invoke('gen:run', {
         clientId: uid(), documentId: doc.id, mode: 'new', parentId: null, keeps: [], width: w, height: h, styleRefs: get().form.styleRefs,
         fields: { style: get().form.fields.style, subject: 'An empty setting with no people or characters, with clear room in the foreground for figures to be added later.', background },
-        params: { ...get().form.params, n: 1, partialImages: 0 }
+        params: { ...runParams(), n: 1, partialImages: 0 }
       })
       const job = await jobDone(id)
       if (job.status !== 'done') return
@@ -771,7 +782,7 @@ export const useApp = create<Store>((set, get) => ({
       set((s) => ({ scene: { ...s.scene, status: { ...s.scene.status, [k]: { state: 'running' } } } }))
       const { id } = await api.invoke('gen:run', {
         clientId: uid(), documentId: cur.id, mode: 'inpaint', parentId: cur.layers.at(-1)?.generationId ?? null,
-        fields: { style: cur.styleLocked ? '' : form.fields.style, subject: pass.subject, background: pass.background }, params: { ...form.params, n: 1, partialImages: 0 },
+        fields: { style: cur.styleLocked ? '' : form.fields.style, subject: pass.subject, background: pass.background }, params: { ...runParams(), n: 1, partialImages: 0 },
         width: cur.width, height: cur.height, keeps: [], selection: { w: mask.w, h: mask.h, data: mask.data.buffer.slice(0) as ArrayBuffer },
         featherPx: sceneFeather(areas, cur.width, cur.height, useTools.getState().feather), padding: form.padding / 100, colorMatch: form.colorMatch, styleLock: form.styleLock,
         scene: {
@@ -830,6 +841,35 @@ export const useApp = create<Store>((set, get) => ({
     const g = get().jobs[genId]
     if (g && g.status === 'done' && g.files.length && !g.accepted && g.documentId === get().doc?.id && !get().result) set({ result: { genId, index: 0 }, view: 'editor' })
   },
+  openVersion: async (genId, index = 0) => {
+    if (!(await get().confirmLeaveResult())) return
+    try {
+      await get().flush()
+      const doc = await api.invoke('doc:branch', { genId, index, reuse: true })
+      set({ docs: await api.invoke('doc:list', undefined) })
+      if (doc.id !== get().doc?.id) await get().openDoc(doc.id)
+      set({ view: 'editor' })
+    } catch (e) {
+      const info = errorInfo(e)
+      get().toast({ kind: 'error', text: info.message, error: info })
+    }
+  },
+  openPicture: async (img) => {
+    const source = img.source
+    if ('documentId' in source) {
+      await get().openDoc(source.documentId)
+      set({ view: 'editor' })
+      return
+    }
+    const gen = (await api.invoke('gen:list', { limit: 2000 })).find((g) => g.files.includes(source.rel))
+    if (gen) return get().openVersion(gen.id, gen.files.indexOf(source.rel))
+    // a reference file belongs to no image, so it opens as a copy
+    if (!(await get().confirmLeaveResult())) return
+    const doc = await api.invoke('doc:fromProjectImage', { source, name: img.label })
+    set({ docs: await api.invoke('doc:list', undefined) })
+    await get().openDoc(doc.id)
+    set({ view: 'editor' })
+  },
   branchFrom: async (genId, index = 0) => {
     try {
       const before = get().doc
@@ -849,9 +889,9 @@ export const useApp = create<Store>((set, get) => ({
   /** Put a history item's exact prompt, selection and settings back on screen (G7). Never generates. */
   restoreSettings: async (genId) => {
     const g = get().jobs[genId] ?? (await api.invoke('gen:get', { id: genId }))
-    if (!g) return
+    if (!g || isLibraryMode(g.mode)) return
     const r = g.request as { sidePrompts?: FormState['sidePrompts']; expand?: Expand; params?: GenParams; keeps?: string[]; padding?: number; styleLock?: boolean; colorMatch?: boolean; width?: number; height?: number; featherPx?: number; selectionFile?: string }
-    const mode = g.mode
+    const mode: EditMode = g.mode
     get().setForm({
       mode, fields: { ...g.fields }, ...(r.params ? { params: r.params } : {}), ...(mode === 'outpaint' && r.expand ? { expand: r.expand, sidePrompts: r.sidePrompts ?? {} } : {}), ...(r.keeps ? { keeps: r.keeps } : {}),
       ...(r.padding !== undefined ? { padding: Math.round(r.padding * 100) } : {}), ...(r.styleLock !== undefined ? { styleLock: r.styleLock } : {}),
@@ -992,6 +1032,12 @@ export function layersTopFirst(layers: Layer[]) {
 
 
 /** Canvas size and offset of the existing layers while previewing or showing an outpaint. */
+/** The settings a generation is sent with: the form's, with the moderation that applies to this image. */
+export function runParams(): GenParams {
+  const { form, appState } = useApp.getState()
+  return { ...form.params, moderation: form.moderation ?? appState?.moderation ?? 'auto' }
+}
+
 export function outpaintView(s: { doc: DocumentData | null; form: FormState; result: { genId: string; index: number } | null; jobs: Record<string, JobView> }): { w: number; h: number; ox: number; oy: number } | null {
   const { doc, form, result, jobs } = s
   if (!doc?.layers.length) return null

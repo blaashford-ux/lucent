@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { toErrorInfo } from '../core/errors'
 import { estimateCost } from '../core/cost'
 import type { RunRequest } from '../core/ipc'
-import type { GenerationRecord } from '../core/types'
-import { runGeneration } from './pipeline'
+import type { GenerationRecord, GenParams } from '../core/types'
+import { runGeneration, type PipelineCtx } from './pipeline'
 import { requireProject, currentProject } from './project'
 import { writeMask } from './inpaint'
 import { getConfig } from './state'
@@ -18,6 +18,8 @@ interface Job {
   controller: AbortController
   startedAt: number | null
   folder: string
+  /** Library work brings its own steps and has a caller waiting for the answer. */
+  task?: { run: (g: GenerationRecord, ctx: PipelineCtx) => Promise<unknown>; done: (value: unknown) => void; fail: (e: unknown) => void }
 }
 
 const CONCURRENCY = 1
@@ -78,6 +80,23 @@ export class JobQueue {
     return { id }
   }
 
+  /** Queue library work: it shows in the jobs bar and History like any generation, and resolves with what `run` returns. */
+  runTask<T>(init: { mode: 'sheet' | 'extract'; label: string; params: GenParams; request: Record<string, unknown> }, run: (g: GenerationRecord, ctx: PipelineCtx) => Promise<T>): Promise<T> {
+    const proj = requireProject()
+    const g: GenerationRecord = {
+      id: randomUUID(), documentId: null, parentId: null, mode: init.mode, status: 'queued', prompt: '', fields: { style: '', subject: init.label, background: '' },
+      request: { ...init.request, params: init.params }, files: [], rawFiles: [], usage: null, costUsd: 0, error: null, accepted: false, discarded: false, favourite: false,
+      createdAt: Date.now(), finishedAt: null
+    }
+    proj.insertGen(g)
+    return new Promise<T>((done, fail) => {
+      const job: Job = { id: g.id, clientId: g.id, controller: new AbortController(), startedAt: null, folder: proj.folder, task: { run, done: done as (v: unknown) => void, fail } }
+      this.queue.push(job)
+      this.publish(job, g)
+      this.pump()
+    })
+  }
+
   private pump() {
     while (this.running.size < CONCURRENCY && this.queue.length) {
       const job = this.queue.shift()!
@@ -91,17 +110,22 @@ export class JobQueue {
 
   private async execute(job: Job) {
     const proj = currentProject()
-    if (!proj || proj.folder !== job.folder) return
+    if (!proj || proj.folder !== job.folder) {
+      job.task?.fail(new ProviderError('cancelled', 'The project was closed.'))
+      return
+    }
     let g = proj.getGen(job.id)!
     g.status = 'running'
     job.startedAt = Date.now()
     proj.updateGen(g)
     this.publish(job, g)
     const tick = setInterval(() => this.publish(job, g), 500)
+    let value: unknown
+    let failure: unknown
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          g = await runGeneration(g, {
+          const ctx: PipelineCtx = {
             project: proj,
             signal: job.controller.signal,
             onPartial: (png, index) =>
@@ -109,7 +133,9 @@ export class JobQueue {
             save: (rec) => {
               proj.updateGen(rec)
             }
-          })
+          }
+          if (job.task) value = await job.task.run(g, ctx)
+          else g = await runGeneration(g, ctx)
           break
         } catch (e) {
           const code = (e as ProviderError).code
@@ -124,6 +150,7 @@ export class JobQueue {
       g.status = 'done'
       g.finishedAt = Date.now()
     } catch (e) {
+      failure = e
       const info = toErrorInfo(e)
       g.error = info
       g.status = info.code === 'cancelled' ? 'cancelled' : 'failed'
@@ -134,6 +161,8 @@ export class JobQueue {
     }
     proj.updateGen(g)
     this.publish(job, g)
+    if (failure) job.task?.fail(failure)
+    else job.task?.done(value)
   }
 
   cancel(id: string) {
@@ -150,6 +179,7 @@ export class JobQueue {
         proj.updateGen(g)
         this.publish(job, g)
       }
+      job.task?.fail(new ProviderError('cancelled', 'Cancelled before it started.', { mayHaveBeenBilled: false }))
       return
     }
     for (const j of this.running) if (j.id === id) j.controller.abort()

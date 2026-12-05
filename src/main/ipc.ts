@@ -9,7 +9,7 @@ import type { DocumentData } from '../core/types'
 import { JobQueue } from './jobs'
 import {
   closeProject, createProject, currentProject, duplicateProject, openProject, recentProjects, removeProjectFromRecent,
-  renameProject, requireProject, type Project
+  renameProject, requireProject, projectsDir, type Project
 } from './project'
 import { flushState, getConfig, getState, setConfig, setState } from './state'
 import { providerName, providerKind, getProvider } from './providers'
@@ -18,10 +18,10 @@ import { readLedger, summarise } from './ledger'
 import { buildProjectCosts } from '../core/costs'
 import { exportDocument, renderDocument, renderLayers } from './exporter'
 import { runCapabilityChecks } from './capabilities'
-import { extractAsset, generateSheet } from './assetgen'
+import { extractAsset, generateSheet, libraryParams } from './assetgen'
 import { Library, type SetupFile } from './library'
 import Database from 'better-sqlite3'
-import { uniquePath, writeFileAtomic } from './fsutil'
+import { ensureDir, uniquePath, writeFileAtomic } from './fsutil'
 import type { SetupData } from '../core/setup'
 import { describeParts } from '../core/setup'
 import type { Asset } from '../core/library'
@@ -196,9 +196,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       return library().setImage(assetId, role, buf, label)
     },
     'lib:image:remove': ({ imageId }) => library().removeImage(imageId),
-    'asset:sheet': ({ assetId, kind }) => generateSheet(library(), assetId, kind, new AbortController().signal),
-    'asset:extract': async ({ assetId, role, kind, hint, documentId, selection }) =>
-      extractAsset(library(), requireProject(), documentId, assetId, role, kind, hint, selection ? { w: selection.w, h: selection.h, data: new Uint8Array(selection.data) } : null, new AbortController().signal),
+    'asset:sheet': ({ assetId, kind }) => jobs.runTask(
+      { mode: 'sheet', label: `${kind} sheet for ${library().getAsset(assetId)?.name ?? 'a character'}`, params: libraryParams(), request: { assetId } },
+      (g, ctx) => generateSheet(library(), assetId, kind, g, ctx)),
+    'asset:extract': ({ assetId, role, kind, hint, documentId, selection }) => jobs.runTask(
+      { mode: 'extract', label: `extracting into ${library().getAsset(assetId)?.name ?? 'the library'}`, params: libraryParams(), request: { assetId, sourceDocumentId: documentId } },
+      (g, ctx) => extractAsset(library(), documentId, assetId, role, kind, hint, selection ? { w: selection.w, h: selection.h, data: new Uint8Array(selection.data) } : null, g, ctx)),
     'doc:fromAsset': async ({ assetId, role }) => {
       const a = library().getAsset(assetId)
       const image = a && (a.images.find((i) => i.role === (role ?? SLOTS_FIRST[a.type])) ?? a.images[0])
@@ -352,7 +355,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
     },
     'project:pick': async () => {
       if (process.env.LUCENT_TEST_DIALOG_FOLDER) return process.env.LUCENT_TEST_DIALOG_FOLDER
-      const r = await dialog.showOpenDialog(getWindow()!, { title: 'Open project folder', properties: ['openDirectory'] })
+      await ensureDir(projectsDir())
+      const r = await dialog.showOpenDialog(getWindow()!, { title: 'Open project folder', defaultPath: projectsDir(), properties: ['openDirectory'] })
       return r.canceled ? null : r.filePaths[0]
     },
     'project:backup': async ({ folder }) => {
@@ -446,10 +450,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null) {
       for (const f of [...g.files, ...g.rawFiles]) await shell.trashItem(p.abs(f)).catch(() => undefined)
       p.deleteGen(id)
     },
-    'doc:branch': async ({ genId, index, name }) => {
+    'doc:branch': async ({ genId, index, name, reuse }) => {
       const p = requireProject()
       const g = p.getGen(genId)
       if (!g || !g.files[index]) throw Object.assign(new Error('That version has no image file.'), { code: 'ENOENT' })
+      if (reuse) {
+        for (const d of p.listDocs()) {
+          const doc = p.getDoc(d.id)
+          const top = doc.layers.at(-1)
+          if (top?.visible && top.generationId === genId && top.file === g.files[index]) return doc
+        }
+      }
       const rq = g.request as { baseLayers?: DocumentData['layers']; baseSize?: { w: number; h: number }; placement?: { x: number; y: number } }
       const src = g.documentId ? p.getDoc(g.documentId) : null
       const size = rq.baseSize ?? (src ? { w: src.width, h: src.height } : { w: 1024, h: 1024 })

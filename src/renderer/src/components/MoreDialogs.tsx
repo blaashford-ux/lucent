@@ -20,12 +20,13 @@ export function AdvancedDialog() {
   const close = () => useApp.getState().openDialog(null)
   const { form, config, doc, setParams, estimateDetail } = useApp()
   const detail = estimateDetail()
-  const p = form.params
+  const global = useApp((s) => s.appState?.moderation ?? 'auto')
+  const p = { ...form.params, moderation: form.moderation ?? global }
   const caps = findModel(config, p.model)
   const style = doc?.styleLocked ? doc.style : form.fields.style
   const built = useMemo(
     () => buildRequest({ fields: form.fields, keeps: form.keeps, style, isEdit: form.mode !== 'new', params: p, width: form.width, height: form.height }),
-    [form, style, p]
+    [form, style, global]
   )
   const exact = describeRequest({ kind: form.mode === 'new' ? 'generate' : 'edit', ...p, prompt: built.prompt, size: built.fit.request })
   const v = (k: string) => (caps.verified[k] === true ? '' : undefined)
@@ -39,7 +40,7 @@ export function AdvancedDialog() {
         {caps.complexity && sel('complexity', 'Complexity', p.complexity, [['low', 'low (focused edits)'], ['medium', 'medium'], ['high', 'high (default)']], (x) => setParams({ complexity: x as Complexity }))}
         {sel('background', 'Background', p.background, [['auto', 'auto'], ['opaque', 'opaque'], ['transparent', 'transparent', caps.transparency ? note('transparency') : 'not supported']], (x) => setParams({ background: x as BackgroundMode }))}
         {sel('format', 'Output format', p.outputFormat, [['png', 'png'], ['jpeg', 'jpeg'], ['webp', 'webp']], (x) => setParams({ outputFormat: x as OutputFormat }))}
-        {sel('moderation', 'Moderation', p.moderation, [['auto', 'auto'], ['low', 'low (relaxes the filter a little)']], (x) => setParams({ moderation: x as Moderation }))}
+        {sel('moderation', 'Moderation (this image)', form.moderation ?? '', [['', `Global setting (${global})`], ['auto', 'auto'], ['low', 'low (relaxes the filter a little)']], (x) => useApp.getState().setForm({ moderation: (x || undefined) as Moderation | undefined }))}
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 14 }}>
         <label className="col" style={{ gap: 2 }}><span className="lab">Variants (n)</span><NumberField label="Variants" value={p.n} min={1} max={caps.maxN} onCommit={(n) => setParams({ n })} /></label>

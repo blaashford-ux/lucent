@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3 - 2026-12-05
+
+- Clicking an earlier version (History, the strip under the canvas, or Project images) opens it in the editor, ready to export. A version that is not already an image becomes one; opening it again reuses it.
+- Open project starts in the projects folder.
+- An uploaded picture (or opened version) now starts in Inpaint, so you can select an area and describe the change without adding it as a reference. There is an Upload image button in the top bar.
+- Library sheets and extraction go through the job queue: they can be cancelled and appear in History, Project images and Costs, with their raw responses saved.
+- History can be filtered to any one image, or to library items.
+- The "Generating…" bar now shows for every generation on every view, including scenes, scene backgrounds, library sheets and extraction.
+- Moderation is one global setting (Settings). Advanced settings can override it for one image.
+
 ## 0.2.2 - 2026-12-03
 
 - Web access (Settings): use Lucent from a browser on another device over Tailscale, with a password. The PC keeps the API key, files and queue, and must be on with Lucent open.

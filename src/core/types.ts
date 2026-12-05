@@ -8,6 +8,10 @@ export type Moderation = 'auto' | 'low'
 export type PresetName = 'draft' | 'edit' | 'final'
 export type EditMode = 'new' | 'inpaint' | 'outpaint' | 'edit' | 'markup'
 
+/** Everything that is recorded in History: the editing modes, and library work. */
+export type GenMode = EditMode | 'sheet' | 'extract'
+export const isLibraryMode = (m: GenMode): m is 'sheet' | 'extract' => m === 'sheet' || m === 'extract'
+
 export interface GenParams {
   model: string
   quality: Quality
@@ -82,7 +86,7 @@ export interface GenerationRecord {
   id: string
   documentId: string | null
   parentId: string | null
-  mode: EditMode
+  mode: GenMode
   status: JobStatus
   prompt: string
   fields: PromptFields
@@ -145,6 +149,8 @@ export interface AppState {
   sizePresets: { name: string; w: number; h: number }[]
   preset: PresetName
   overlayColor: string
+  /** Used by every generation unless the image overrides it. */
+  moderation: Moderation
   /** Command id to key list, overriding the defaults. */
   shortcuts: Record<string, string[]>
   firstRunDone: boolean

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppConfig, ModelCaps } from '@core/config'
 import type { CapabilityResult, LedgerSummary } from '@core/ipc'
-import type { PresetName } from '@core/types'
+import type { PresetName, Moderation } from '@core/types'
 import { api, isWeb } from '../api'
 import { WebAccessSection } from '../components/WebAccess'
 import { commands, formatKey, keysFor, normaliseKey, shortcutLabel } from '../commands'
@@ -195,6 +195,12 @@ export function Settings() {
         </Section>
         <Section id="s-preset" title="Default preset">
           <div className="row">{(['draft', 'edit', 'final'] as PresetName[]).map((p) => <Btn key={p} on={appState.preset === p} onClick={() => { useApp.getState().setPreset(p) }}>{p[0].toUpperCase() + p.slice(1)}</Btn>)}</div>
+        </Section>
+        <Section id="s-moderation" title="Moderation">
+          <select aria-label="Global moderation" value={appState.moderation} onChange={(e) => patchAppState({ moderation: e.target.value as Moderation })} style={{ maxWidth: 320 }}>
+            <option value="auto">auto</option><option value="low">low (relaxes the filter a little)</option>
+          </select>
+          <div className="muted">Applies to every project and image. One image can override it under Advanced settings.</div>
         </Section>
         <ModelSection cfg={config} />
         <Section id="s-limits" title="Spend limits">

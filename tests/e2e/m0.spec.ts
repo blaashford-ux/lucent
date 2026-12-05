@@ -25,7 +25,8 @@ test('[C3][F2][W5] M0: open an image, run a mock job, reopen the project intact'
   const zoomText = await page.getByTestId('zoom').textContent()
   expect(Number.parseInt(zoomText!)).toBeLessThan(100) // fitted to the window (C3)
 
-  // run a mock job
+  // run a mock job. An opened image starts in Inpaint, so choose New for this one
+  await page.getByRole('button', { name: 'New', exact: true }).first().click()
   await page.locator('#f-subject').fill('a red fox')
   await page.locator('#generate').click()
   await expect(page.getByTestId('result-bar')).toBeVisible()

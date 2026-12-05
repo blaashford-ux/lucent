@@ -7,7 +7,7 @@ import { Btn, Empty, Modal } from './ui'
 const KINDS: Record<ProjectImage['kind'], string> = { image: 'Images', result: 'Results', reference: 'References' }
 
 /** Thumbnails of every picture in the project, filtered by kind. `actions` renders the buttons under each one. */
-export function ProjectImageGrid(p: { actions: (img: ProjectImage) => React.ReactNode; reload?: number }) {
+export function ProjectImageGrid(p: { actions: (img: ProjectImage) => React.ReactNode; reload?: number; onOpen?: (img: ProjectImage) => void }) {
   const [images, setImages] = useState<ProjectImage[] | null>(null)
   const [kind, setKind] = useState<ProjectImage['kind'] | 'all'>('all')
   const toast = useApp((s) => s.toast)
@@ -34,7 +34,7 @@ export function ProjectImageGrid(p: { actions: (img: ProjectImage) => React.Reac
       <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' }}>
         {shown.map((i) => (
           <div key={i.id} className="box col" data-testid="project-image" data-kind={i.kind} style={{ width: 190, padding: 8, gap: 6 }}>
-            <img src={i.thumb} alt={i.label} style={{ width: '100%', height: 150, objectFit: 'contain', background: 'var(--bg-deep)', borderRadius: 4 }} />
+            <img src={i.thumb} alt={i.label} title={p.onOpen ? 'Open in the editor' : undefined} onClick={p.onOpen && (() => p.onOpen!(i))} style={{ width: '100%', height: 150, objectFit: 'contain', background: 'var(--bg-deep)', borderRadius: 4, cursor: p.onOpen ? 'pointer' : undefined }} />
             <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={i.label}>{i.label}</div>
             <div className="muted" style={{ fontSize: 12 }}>{KINDS[i.kind].replace(/s$/, '')} · {i.width}×{i.height}</div>
             <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>{p.actions(i)}</div>

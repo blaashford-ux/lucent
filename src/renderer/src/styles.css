@@ -48,7 +48,7 @@ textarea[readonly] { color: #c3c8d1; border-style: dashed; resize: none; }
 .layer.sel { border-color: var(--accent); }
 .layer.hidden { opacity: .5; }
 .resultbar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; z-index: 6; }
-.busybar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 10px; z-index: 6; display: flex; gap: 10px; align-items: center; }
+.busybar { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); padding: 6px 10px; z-index: 150; display: flex; gap: 10px; align-items: center; }
 .thumb { width: 96px; flex: none; padding: 6px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--panel); display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: left; font-size: 11px; color: var(--text); }
 .thumb img { width: 100%; height: 48px; object-fit: cover; border-radius: 3px; background: var(--bg-deep); }
 .thumb.sel { border-color: var(--accent); }

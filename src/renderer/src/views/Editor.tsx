@@ -6,12 +6,12 @@ import { restore } from '../engine/restore'
 import { SavedMenu } from '../components/SetupDialogs'
 import { useImg } from '../engine/images'
 import { SizeFields } from '../components/SizeFields'
-import { Btn, CollapseButton, CollapsedBar, NumberField, Splitter, useCollapsed, useNow } from '../components/ui'
+import { Btn, CollapseButton, CollapsedBar, NumberField, Splitter, useCollapsed } from '../components/ui'
 import { placeOriginal } from '@core/outpaint'
 import { selection, useSelectionVersion } from '../engine/selection'
 import { markup } from '../engine/markup'
 import { usd } from '../components/format'
-import { layersTopFirst, outpaintSummary, useApp, type JobView } from '../store'
+import { layersTopFirst, outpaintSummary, useApp } from '../store'
 import { useTools, type Tool } from '../tools'
 import { api, fileUrl, refUrl } from '../api'
 import type { PresetName } from '@core/types'
@@ -126,7 +126,7 @@ function Thumb({ rel }: { rel?: string }) {
 }
 
 function HistoryStrip() {
-  const { jobs, doc, reopenResult, setCompare, setView } = useApp()
+  const { jobs, doc, reopenResult, openVersion, setCompare, setView } = useApp()
   const list = Object.values(jobs).filter((j) => j.documentId === doc?.id).sort((a, b) => a.createdAt - b.createdAt)
   const h = useApp((s) => s.appState?.panels.history ?? 96)
   const versions = list.filter((j) => j.status === 'done' && j.files.length).length
@@ -135,8 +135,8 @@ function HistoryStrip() {
       {list.length === 0 && <span className="muted" style={{ alignSelf: 'center' }}>Every generation for this image appears here, kept even if you discard it.</span>}
       {list.map((j, i) => (
         <button type="button" key={j.id} className={`thumb${j.accepted ? ' sel' : ''}`} data-gen={j.id}
-          title={`${j.prompt || 'No prompt yet'}\n${j.accepted ? 'Click to open it in History.' : j.status === 'done' ? 'Click to reopen this result.' : ''}`}
-          onClick={() => { if (j.accepted || j.status !== 'done') { useApp.setState({ focusGen: j.id }); setView('history') } else reopenResult(j.id) }}>
+          title={`${j.prompt || 'No prompt yet'}\n${j.status !== 'done' ? 'Click to see it in History.' : j.accepted || j.discarded ? 'Click to open this version.' : 'Click to reopen this result.'}`}
+          onClick={() => { if (j.status !== 'done' || !j.files.length) { useApp.setState({ focusGen: j.id }); setView('history') } else if (j.accepted || j.discarded) void openVersion(j.id); else reopenResult(j.id) }}>
           <Thumb rel={j.files[0]} />
           <span>v{i + 1} {j.mode}</span>
           <span className="muted">{j.status === 'done' ? (j.accepted ? 'accepted' : j.discarded ? 'discarded' : 'ready') : j.status}</span>
@@ -186,29 +186,6 @@ function LayersPanel() {
         <Btn small disabledReason={sel && doc!.layers.indexOf(sel) < doc!.layers.length - 1 ? undefined : 'Already on top.'} onClick={() => sel && mutateDoc('Raise layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i + 1, 0, l) })}>Up</Btn>
         <Btn small disabledReason={sel && doc!.layers.indexOf(sel) > 0 ? undefined : 'Already at the bottom.'} onClick={() => sel && mutateDoc('Lower layer', (d) => { const i = d.layers.findIndex((x) => x.id === sel.id); const [l] = d.layers.splice(i, 1); d.layers.splice(i - 1, 0, l) })}>Down</Btn>
       </div>
-    </div>
-  )
-}
-
-function JobsBar() {
-  const jobs = useApp((s) => s.jobs)
-  const doc = useApp((s) => s.doc)
-  const cancel = useApp((s) => s.cancelJob)
-  const now = useNow()
-  const active = Object.values(jobs).filter((j) => j.status === 'queued' || j.status === 'running')
-  if (!active.length) return null
-  return (
-    <div className="box busybar col" data-testid="jobs-bar" style={{ gap: 4 }}>
-      {active.map((j: JobView) => {
-        const secs = j.status === 'running' ? Math.round((j.elapsedMs + (now - j.receivedAt)) / 1000) : 0
-        return (
-          <div className="row" key={j.id}>
-            {j.partial && <img alt="Partial preview" src={j.partial} style={{ height: 28, borderRadius: 3 }} />}
-            <span>{j.status === 'running' ? `Generating… ${secs}s` : `Queued (${j.queuePosition})`}{j.documentId !== doc?.id ? ' in another image' : ''}</span>
-            <Btn small onClick={() => void cancel(j.id)} title={j.status === 'running' ? 'Cancel (the request may still be billed)' : 'Remove from queue'}>{j.status === 'running' ? 'Cancel' : 'Remove'}</Btn>
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -436,7 +413,6 @@ export function Editor() {
           <div style={{ flex: 1, display: 'flex', position: 'relative', minWidth: 0 }}>
             <CanvasView />
             <CompareView />
-            <JobsBar />
             <ResultBar />
           </div>
         </div>
