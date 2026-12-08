@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export interface Cipher {
@@ -26,9 +26,16 @@ export class SecretStore {
     return this.cache
   }
 
-  /** Synchronous read of the cached value, for the provider's getKey. Call get() first at startup. */
+  /** Synchronous read for the provider's getKey. Loads the saved key itself, so a fresh start does not look keyless. */
   peek(): string | null {
-    return this.cache ?? null
+    if (this.cache === undefined) {
+      try {
+        this.cache = this.cipher.decrypt(readFileSync(this.file))
+      } catch {
+        this.cache = null
+      }
+    }
+    return this.cache
   }
 
   async set(value: string): Promise<void> {

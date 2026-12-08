@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 - 2026-12-09
+
+- A saved API key is used straight after starting Lucent. Before, generating said no key was set until Settings had been opened.
+
 ## 0.2.3 - 2026-12-05
 
 - Clicking an earlier version (History, the strip under the canvas, or Project images) opens it in the editor, ready to export. A version that is not already an image becomes one; opening it again reuses it.

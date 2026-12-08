@@ -1,6 +1,6 @@
 {
   "name": "lucent",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Lucent: inpainting, outpainting and prompt-to-edit with OpenAI GPT-Image",
   "main": "out/main/index.js",
